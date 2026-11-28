@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
-import { AlertTriangle, Gauge, RotateCw, Sparkles, X, Zap } from 'lucide-react'
+import { AlertTriangle, Gauge, Mic, RotateCw, Sparkles, X, Zap } from 'lucide-react'
+import { navigation, studioSelection } from '@/state/navigation'
 import type { SeparatorChoice, Song } from '@shared/ipc'
 import { playback, type PlaybackTrack } from '@/audio/PlaybackEngine'
 import { Button } from '@/components/ui/button'
@@ -91,9 +92,20 @@ export function AnalysisCard({ song }: { song: Song }): React.JSX.Element {
             <X /> Cancel
           </Button>
         ) : status === 'done' ? (
-          <Button variant="ghost" onClick={start} title="Run the analysis again with the selected model">
-            <RotateCw /> Re-analyse
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={start} title="Run the analysis again with the selected model">
+              <RotateCw /> Re-analyse
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                studioSelection.set(song.id)
+                navigation.go('studio')
+              }}
+            >
+              <Mic /> Practise in Studio
+            </Button>
+          </div>
         ) : (
           <Button variant="primary" onClick={start}>
             <Sparkles /> {status === 'failed' ? 'Try again' : 'Analyse'}

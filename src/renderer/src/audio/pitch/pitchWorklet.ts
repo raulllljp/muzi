@@ -1,0 +1,96 @@
+/// <reference lib="es2023" />
+/**
+ * AudioWorklet: live microphone pitch on the audio rendering thread.
+ *
+ * Every 10 ms it analyses the latest ~46 ms of (16 kHz-downsampled) audio with
+ * YIN and posts { t, f0, clarity, rms }, where `t` is the AudioContext time at
+ * the centre of the analysed window: the same clock that schedules playback,
+ * so the main thread can line the voice up with the song exactly.
+ */
+import { Downsampler, rms, yin } from './yin'
+
+// Minimal AudioWorkletGlobalScope typings
+declare const sampleRate: number
+declare const currentTime: number
+declare function registerProcessor(name: string, ctor: unknown): void
+declare class AudioWorkletProcessor {
+  readonly port: MessagePort
+}
+
+export interface PitchFrame {
+  /** AudioContext time (s) at the centre of the analysis window */
+  t: number
+  /** Hz, 0 = none */
+  f0: number
+  clarity: number
+  /** RMS level of the window, linear 0..1 */
+  rms: number
+}
+
+const OUT_RATE = 16_000
+const MIN_HZ = 70
+const WINDOW = 512 // 32 ms integration window
+const FRAME = WINDOW + Math.ceil(OUT_RATE / MIN_HZ) // + max lag ≈ 46 ms
+const HOP = 160 // 10 ms
+const SILENCE_RMS = 0.002 // ≈ −54 dBFS
+
+class PitchProcessor extends AudioWorkletProcessor {
+  private ds = new Downsampler(sampleRate, OUT_RATE)
+  private ring = new Float32Array(FRAME)
+  private frame = new Float32Array(FRAME)
+  private scratch = new Float32Array(2 * (Math.ceil(OUT_RATE / MIN_HZ) + 2))
+  private write = 0 // total 16 kHz samples received
+  private sinceHop = 0
+  private t0 = -1 // context time of 16 kHz sample #0
+  private batch: PitchFrame[] = []
+
+  constructor() {
+    super()
+    this.port.onmessage = (e: MessageEvent<{ type: string }>) => {
+      if (e.data?.type === 'reset') {
+        this.write = 0
+        this.sinceHop = 0
+        this.t0 = -1
+        this.ring.fill(0)
+      }
+    }
+  }
+
+  process(inputs: Float32Array[][]): boolean {
+    const ch = inputs[0]?.[0]
+    if (!ch) return true
+    if (this.t0 < 0) this.t0 = currentTime
+
+    this.ds.process(ch, (s) => {
+      this.ring[this.write % FRAME] = s
+      this.write++
+      if (++this.sinceHop >= HOP && this.write >= FRAME) {
+        this.sinceHop = 0
+        this.analyse()
+      }
+    })
+
+    if (this.batch.length) {
+      this.port.postMessage(this.batch)
+      this.batch = []
+    }
+    return true
+  }
+
+  private analyse(): void {
+    // Unroll the ring buffer into chronological order
+    const start = this.write % FRAME
+    this.frame.set(this.ring.subarray(start), 0)
+    this.frame.set(this.ring.subarray(0, start), FRAME - start)
+    const level = rms(this.frame.subarray(FRAME - WINDOW))
+    const t = this.t0 + (this.write - FRAME / 2) / OUT_RATE
+    if (level < SILENCE_RMS) {
+      this.batch.push({ t, f0: 0, clarity: 0, rms: level })
+      return
+    }
+    const r = yin(this.frame, { sampleRate: OUT_RATE, minHz: MIN_HZ, maxHz: 1100 }, this.scratch)
+    this.batch.push({ t, f0: r.f0, clarity: r.clarity, rms: level })
+  }
+}
+
+registerProcessor('muzi-pitch', PitchProcessor)

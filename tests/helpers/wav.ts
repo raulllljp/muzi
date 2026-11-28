@@ -33,7 +33,7 @@ export function writeSineWav(path: string, opts: { freqHz?: number; seconds?: nu
  * A synthetic "song": a voice-like harmonic tone singing MIDI `notes` (1.5 s each,
  * 0.25 s gaps, ±30 cent vibrato) over a low C2+G2 drone. Mirrors engine/tests/synth.py.
  */
-export function writeMelodyWav(path: string, notes: number[] = [60, 64, 67, 64, 62, 60], sampleRate = 44_100): void {
+export function writeMelodyWav(path: string, notes: number[] = [60, 64, 67, 64, 62, 60], sampleRate = 44_100, { drone = true } = {}): void {
   const seg = 1.5
   const gap = 0.25
   const lead = 0.5
@@ -69,7 +69,7 @@ export function writeMelodyWav(path: string, notes: number[] = [60, 64, 67, 64, 
     env += ((f0[s]! > 0 ? 1 : 0) - env) / fade
     let v = 0
     for (let k = 1; k <= 11; k++) v += (0.5 / k) * Math.sin(k * phase) * (1 + 0.1 * Math.sin(2 * Math.PI * 3 * k * t))
-    v = v * env * 0.25 + 0.15 * Math.sin(2 * Math.PI * 65.4 * t) + 0.1 * Math.sin(2 * Math.PI * 98 * t)
+    v = v * env * 0.25 + (drone ? 0.15 * Math.sin(2 * Math.PI * 65.4 * t) + 0.1 * Math.sin(2 * Math.PI * 98 * t) : 0)
     const i16 = Math.max(-32768, Math.min(32767, Math.round(v * 32767)))
     buf.writeInt16LE(i16, 44 + s * 4)
     buf.writeInt16LE(i16, 46 + s * 4)

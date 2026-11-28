@@ -154,13 +154,35 @@ export const mediaUrl = (songId: string, kind: MediaKind): string => `muzi-media
 export interface SettingsMap {
   'appearance.theme': ThemeMode
   'analysis.separator': SeparatorChoice
+  /** '' = system default device */
+  'studio.inputDeviceId': string
+  'studio.outputDeviceId': string
+  /** Calibrated round-trip latency in ms; -1 = not calibrated */
+  'studio.latencyMs': number
+  /** Output device the latency was measured on (to warn when it changes) */
+  'studio.latencyOutputLabel': string
+  'studio.octaveFree': boolean
+  'studio.notation': 'western' | 'sargam'
+  'studio.vocalsVolume': number
+  'studio.musicVolume': number
 }
 export type SettingKey = keyof SettingsMap
 
 export const SETTING_DEFAULTS: SettingsMap = {
   'appearance.theme': 'dark',
   'analysis.separator': 'melband',
+  'studio.inputDeviceId': '',
+  'studio.outputDeviceId': '',
+  'studio.latencyMs': -1,
+  'studio.latencyOutputLabel': '',
+  'studio.octaveFree': true,
+  'studio.notation': 'western',
+  'studio.vocalsVolume': 0.5,
+  'studio.musicVolume': 0.9,
 }
+
+/** Fixed scoring tolerance agreed in the plan (strict), in cents. */
+export const PITCH_TOLERANCE_CENTS = 25
 
 /** Request/response channels (renderer → main, via ipcRenderer.invoke). */
 export const Invoke = {

@@ -180,6 +180,56 @@ export async function runSmokeTest(win: BrowserWindow, engine: EngineClient, out
       }
       const stillServed = await js<number>(`fetch('muzi-media://song/${mid}/pitch').then(r => r.status, () => -1)`)
       check('analysis: cancel keeps previous result', after === 'done' && stillServed === 200, `${after}, pitch ${stillServed}`)
+
+      // ---- Phase 4: Studio (fake microphone = the melody, voice only) ----------
+      await js(`window.muzi.settings.set('studio.latencyMs', 0)`) // the fake mic has no acoustic delay
+      await js(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('Practise in Studio'))?.click()`)
+      await wait(2500)
+      check('studio: opens from Library', await js<boolean>(`!!document.querySelector('canvas[aria-label^="Live pitch graph"]')`))
+      check('studio: dock hidden', await js<boolean>(`!document.querySelector('nav[aria-label="Main navigation"]')`))
+      const micOn = await js<boolean>(`[...document.querySelectorAll('button')].some(b => b.textContent.includes('Mic on'))`)
+      check('studio: microphone starts', micOn)
+
+      // Tuner mode (paused): the readout follows the fake singer
+      const heardNotes = await js<string[]>(`(async () => {
+        const seen = new Set()
+        for (let i = 0; i < 90; i++) { const t = document.querySelector('[data-testid="readout-you"]')?.textContent; if (t && t !== '–') seen.add(t); await new Promise(r => setTimeout(r, 100)) }
+        return [...seen]
+      })()`)
+      const expected = ['C4', 'E4', 'G4', 'D4']
+      check('studio: live pitch shows the sung notes', expected.filter((n) => heardNotes.includes(n)).length >= 3, heardNotes.join(' '))
+
+      // Sync: restart the fake singer and the song together; voice should land on the reference
+      const clickBtn = (text: string): Promise<unknown> => js(`[...document.querySelectorAll('button')].find(b => b.textContent.includes(${JSON.stringify(text)}))?.click()`)
+      await clickBtn('Mic on')
+      await wait(400)
+      await clickBtn('Mic off')
+      await js(`document.querySelector('button[aria-label="Play"]').click()`)
+      const reads = await js<string[]>(`(async () => {
+        const out = []
+        for (let i = 0; i < 100; i++) { out.push(document.querySelector('[data-testid="readout-guidance"]')?.textContent ?? ''); await new Promise(r => setTimeout(r, 100)) }
+        return out
+      })()`)
+      const graded = reads.filter((r) => ['On pitch', 'Sing higher', 'Sing lower'].includes(r))
+      const onRatio = graded.length ? graded.filter((r) => r === 'On pitch').length / graded.length : 0
+      check('studio: voice and song share one timeline (on pitch)', graded.length >= 30 && onRatio >= 0.6, `${graded.length} graded, ${Math.round(onRatio * 100)}% on pitch`)
+      const clock = await js<string>(`document.querySelector('[data-testid="studio-time"]').textContent`)
+      check('studio: playback clock advances', clock !== '0:00', clock)
+      await shot('studio-singing')
+
+      // Loop A–B
+      await js(`document.querySelector('button[aria-label="Pause"]')?.click()`)
+      await js(`document.querySelector('button[aria-label="Restart"]').click()`)
+      await wait(200)
+      await clickBtn('Set A')
+      await js(`document.querySelector('button[aria-label="Forward 5 seconds"]').click()`)
+      await clickBtn('Set B')
+      await wait(300)
+      check('studio: A–B loop set', await js<boolean>(`!!document.querySelector('button[aria-label="Stop looping"]')`))
+
+      await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+      await wait(800)
+      check('studio: Esc leaves and dock returns', await js<boolean>(`!!document.querySelector('nav[aria-label="Main navigation"]')`))
     }
   } catch (err) {
     check('smoke test crashed', false, String(err))

@@ -63,7 +63,7 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 | 1. Foundation | Electron/Vite/React/TS/Tailwind/shadcn, secure IPC, design tokens, app shell + dock, Python engine skeleton, SQLite | ✅ Done (commit 0009512) |
 | 2. Import & playback | File picker, drag-and-drop, metadata, decoding, library, playback, waveform | ✅ Done — reviewed by you with real songs |
 | 3. Analysis engine | Separation, RMVPE, tonic, confidence, caching, cancel, progress | ✅ Done — reviewed by you on real songs |
-| 4. Studio core | Mic capture, live pitch, calibration, Canvas graph, mix, loop | ⏳ |
+| 4. Studio core | Mic capture, live pitch, calibration, Canvas graph, mix, loop | ✅ Done — reviewed by you singing |
 | 5. Scoring & Report | Scoring worker, report, difficult sections, feedback | ⏳ |
 | 6. Visual pass | Screen-by-screen 21st.dev integration with approval | ⏳ |
 | 7. Practice extras | Slow-down, key change, count-in, recording, comparison, trends | ⏳ |
@@ -88,8 +88,7 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
 
 ## Open decisions (deferred to their phase)
 
-- Installer: full offline (~3 GB, CUDA) vs CPU-only vs first-run download — decide in Phase 9 (current lean: full offline).
-- Rubber Band (GPL) vs SoundTouch (LGPL) for slow-down / key change — decide in Phase 7.
+- Installer: lean is now a small installer + one-time first-run download of PyTorch and models (GitHub Releases has a 2 GB file limit); decide in Phase 9.
 
 ## Known risks
 
@@ -110,6 +109,10 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
   Bug found and fixed: engine deadlock on Windows when a worker thread loaded native libraries while the main thread had a blocking stdin read → non-blocking pipe polling (regression test added).
   False alarm, corrected: I believed song records had been lost from the database. In fact Claude's own tools are redirected by Windows (MSIX app virtualization) to a private copy of `%APPDATA%` (`%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Muzi`), created by the first Phase 1 smoke test before it used a throwaway folder. Your real database was intact throughout (verified read-only from the terminal: both songs present, schema v3). The rollback journal and startup orphan recovery were kept as cheap defensive measures. **Lesson: inspect real user data only from the terminal tab, read-only.**
 
+- **2026-11-29** — Phase 4 built: YIN pitch detector + 16 kHz downsampler (pure TS); AudioWorklet producing a pitch frame every 10 ms stamped with AudioContext time; StudioEngine (vocal + instrumental stems started at one scheduled time on one clock, native A–B looping, separate voice/music gain, output device via setSinkId, raw mic capture with browser processing off, voice frames mapped onto the song timeline using the calibrated latency, octave folding); latency calibration (10 clicks, "ta" onsets, median + consistency checks); scrolling Canvas graph (3 s past / 6 s ahead, eased auto-range, tolerance band, user line green/amber by accuracy, target ring + live dot, off-screen arrows, uncertainty + loop shading, Western/Sargam lanes); live readout (target, you, cents meter, higher/lower/on, octave note, mic level); Studio settings (mic, output, delay ±10 ms, calibrate, notation, any-octave); "Practise in Studio" from the Library.
+  Verified (Phase 4): 49/49 Vitest (YIN 82 Hz–988 Hz within 5 c, noise, octave-trap, downsampler; timeline/loop maths; octave folding; latency estimator recovers 240 ms within 15 ms and rejects sloppy runs); smoke 40/40 with a WAV file as the microphone: live readout follows the melody, and with mic + song started together **82/82 graded readings were "On pitch"** (end-to-end timeline alignment).
+  Not verifiable automatically: calibration with real Bluetooth headphones and a real voice.
+
 ## Decision log
 
 - 2026-11-28 — Screens merged: Analysis into Library; Analytics + History into Progress.
@@ -120,4 +123,10 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
 - 2026-11-29 — **Mel-RoFormer is the default separator, Demucs the "Fast" option.** On your songs Mel-RoFormer found 3–4 % more singing at equal pitch confidence; on a synthetic ground-truth song it recovered 6/6 notes vs Demucs 4/6 (Demucs also got the tonic wrong). 5× slower, but ~1 min per song, once.
 - 2026-11-29 — **SQLite rollback journal + FULL sync instead of WAL.** Every commit lands in `muzi.db` itself; Muzi is single-process so WAL brings no benefit. (Prompted by a suspected data loss that turned out to be a false alarm; see progress log.)
 - 2026-11-29 — **The Studio will play the separated stems, not the original file.** Stems and pitch come from the same FFmpeg decode, so they are sample-aligned; MP3 decoders can disagree on encoder delay by ~25 ms.
+- 2026-11-29 — **Distribution changed (your decision):** from personal/portfolio to **free sharing with friends / public, as open source under GPL-3.0**. Consequences: Rubber Band (GPL) approved for speed/key; an open-source licences page is needed; non-NVIDIA PCs must work (CPU fallback, "Fast" default there); installer approach revisited in Phase 9; unsigned installer shows a SmartScreen warning (accepted for now).
+- 2026-11-29 — **Scoring made lenient (your decision, replaces "strict ±25 c fixed"):** real singing against a reference is never exact, so full pitch credit within ±40 c (green zone), partial credit fading to zero at ±120 c, generous timing tolerance. Details under Phase 5.
+- 2026-11-29 — **Order:** Phase 5 (scoring and report) next, then speed (70–100 %) and key (±6 st) via Rubber Band as an early Phase 7 item.
+- 2026-11-29 — **Live pitch: YIN in an AudioWorklet at 16 kHz**, not the Python engine. Runs on the audio thread with no IPC hop, shares the playback clock, ~10 ms resolution; RMVPE (offline) stays the reference.
+- 2026-11-29 — **Mic opened raw** (echo cancellation, noise suppression and auto-gain off): call-style processing distorts pitch and level. Works because you use headphones.
+- 2026-11-29 — Smoke-test helpers are currently bundled into the main process; strip them from production builds in Phase 9.
 - 2026-11-29 — **Playback via Web Audio `AudioBuffer`, not `<audio>`.** Whole song decoded in memory for instant seeking and sample-accurate timing (needed in Phase 4).

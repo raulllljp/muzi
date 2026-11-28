@@ -5,8 +5,10 @@ import { TitleBar } from '@/components/shell/TitleBar'
 import { Dock } from '@/components/shell/Dock'
 import { AuroraBackground } from '@/components/shell/AuroraBackground'
 import { DropImport } from '@/components/shell/DropImport'
-import { HomeScreen, ProgressScreen, StudioScreen } from '@/screens/PlaceholderScreens'
+import { HomeScreen, ProgressScreen } from '@/screens/PlaceholderScreens'
 import { LibraryScreen } from '@/screens/LibraryScreen'
+import { StudioScreen } from '@/screens/StudioScreen'
+import { navigation } from '@/state/navigation'
 import { SettingsScreen } from '@/screens/SettingsScreen'
 import { useTheme } from '@/hooks/useTheme'
 
@@ -22,6 +24,8 @@ export function App(): React.JSX.Element {
       return id
     })
   }, [])
+
+  useEffect(() => navigation.onGo(navigate), [navigate])
 
   // Keyboard: Ctrl+1..5 switches screens, Esc leaves the Studio.
   useEffect(() => {

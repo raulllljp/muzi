@@ -1,5 +1,7 @@
 import { app, BrowserWindow, nativeTheme } from 'electron'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { writeMelodyWav } from '../../tests/helpers/wav'
 import { Events } from '@shared/ipc'
 import { openDatabase, sqliteVersion } from './db/database'
 import { SettingsStore } from './db/settings'
@@ -26,6 +28,13 @@ if (smokeDir) {
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
   app.commandLine.appendSwitch('disable-renderer-backgrounding')
   app.commandLine.appendSwitch('disable-background-timer-throttling')
+  // A WAV file stands in for the microphone: the synthetic melody, voice only
+  mkdirSync(smokeDir, { recursive: true })
+  const fakeMic = join(smokeDir, 'fake-mic.wav')
+  writeMelodyWav(fakeMic, undefined, 48_000, { drone: false })
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream')
+  app.commandLine.appendSwitch('use-fake-ui-for-media-stream')
+  app.commandLine.appendSwitch('use-file-for-fake-audio-capture', fakeMic)
 }
 registerMediaScheme()
 

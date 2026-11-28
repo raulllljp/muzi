@@ -6,6 +6,14 @@ const validators: { [K in SettingKey]: (v: unknown) => v is SettingsMap[K] } = {
   'appearance.theme': (v): v is SettingsMap['appearance.theme'] =>
     v === 'dark' || v === 'light' || v === 'system',
   'analysis.separator': (v): v is SettingsMap['analysis.separator'] => v === 'melband' || v === 'demucs',
+  'studio.inputDeviceId': (v): v is string => typeof v === 'string' && v.length <= 256,
+  'studio.outputDeviceId': (v): v is string => typeof v === 'string' && v.length <= 256,
+  'studio.latencyMs': (v): v is number => typeof v === 'number' && Number.isFinite(v) && v >= -1 && v <= 1000,
+  'studio.latencyOutputLabel': (v): v is string => typeof v === 'string' && v.length <= 256,
+  'studio.octaveFree': (v): v is boolean => typeof v === 'boolean',
+  'studio.notation': (v): v is SettingsMap['studio.notation'] => v === 'western' || v === 'sargam',
+  'studio.vocalsVolume': (v): v is number => typeof v === 'number' && v >= 0 && v <= 1,
+  'studio.musicVolume': (v): v is number => typeof v === 'number' && v >= 0 && v <= 1,
 }
 
 export function isSettingKey(key: unknown): key is SettingKey {
