@@ -144,10 +144,14 @@ export async function runSmokeTest(win: BrowserWindow, engine: EngineClient, out
       await js(`window.muzi.analysis.start(${idJs})`)
       let st = await statusOf()
       const t0 = Date.now()
+      const phasesSeen = new Set<string>()
       while ((st === 'queued' || st === 'running') && Date.now() - t0 < 180_000) {
-        await wait(1000)
+        await wait(400)
+        const v = await js<string | null>(`document.querySelector('[data-testid="analysis-progress"] [role="progressbar"]')?.getAttribute('aria-valuetext') ?? null`)
+        if (v) phasesSeen.add(v.replace(/^\d+% – /, ''))
         st = await statusOf()
       }
+      check('analysis: flux progress bar follows real stages', phasesSeen.size >= 2, [...phasesSeen].join(' → '))
       const err = await js<string | null>(`window.muzi.library.list().then(l => l.find(s => s.id === ${idJs})?.analysisError ?? null)`)
       check('analysis: completes', st === 'done', `${st} in ${((Date.now() - t0) / 1000).toFixed(0)} s${err ? ` (${err})` : ''}`)
 
@@ -164,6 +168,18 @@ export async function runSmokeTest(win: BrowserWindow, engine: EngineClient, out
       await shot('analysis-done')
       const pitchDrawn = await js<boolean>(`!!document.querySelector('canvas[aria-label="Reference pitch overview"]')`)
       check('analysis: pitch overview shown', pitchDrawn)
+
+      // Library search (21st.dev Border Beam) still filters
+      const typeSearch = (text: string): Promise<unknown> =>
+        js(`(() => { const i = document.querySelector('input[placeholder^="Search title"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(text)}); i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+      await typeSearch('zzz-no-such-song')
+      await wait(300)
+      const noMatch = await js<boolean>(`document.body.innerText.includes('No songs match')`)
+      await typeSearch('melody')
+      await wait(300)
+      const found = await js<boolean>(`[...document.querySelectorAll('[role="option"]')].some(o => o.textContent.includes('Smoke Melody'))`)
+      await typeSearch('')
+      check('library: animated search filters songs', noMatch && found, `no-match ${noMatch}, found ${found}`)
       await js(`[...document.querySelectorAll('[role=radio]')].find(b => b.textContent === 'Vocals only')?.click()`)
       await wait(1500)
       const vocalsReady = await js<boolean>(`[...document.querySelectorAll('[role=radio]')].find(b => b.textContent === 'Vocals only')?.getAttribute('aria-checked') === 'true' && !!document.querySelector('button[aria-label="Play"]:not([disabled])')`)

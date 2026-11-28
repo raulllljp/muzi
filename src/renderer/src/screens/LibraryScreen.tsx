@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { CheckCircle2, CircleAlert, Copy, FolderOpen, Library, Search, Upload, X } from 'lucide-react'
+import { CheckCircle2, CircleAlert, Copy, FolderOpen, Library, Upload, X } from 'lucide-react'
 import type { ImportOutcome } from '@shared/ipc'
 import { SUPPORTED_AUDIO_EXTENSIONS } from '@shared/ipc'
 import { playback } from '@/audio/PlaybackEngine'
@@ -11,6 +11,7 @@ import { useLibrary } from '@/hooks/useLibrary'
 import { usePlayback } from '@/hooks/usePlayback'
 import { libraryStore } from '@/state/libraryStore'
 import { librarySelection } from '@/state/navigation'
+import { SearchBox } from '@/components/library/SearchBox'
 
 const FORMATS = SUPPORTED_AUDIO_EXTENSIONS.map((f) => f.toUpperCase()).join(', ')
 
@@ -134,18 +135,7 @@ export function LibraryScreen(): React.JSX.Element {
         <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
         {loaded && <span className="text-muted-foreground text-sm">{songs.length} {songs.length === 1 ? 'song' : 'songs'}</span>}
         <div className="ml-auto flex items-center gap-2">
-          {songs.length > 0 && (
-            <label className="bg-card/60 focus-within:ring-ring flex h-8 w-64 items-center gap-2 rounded-lg border px-2.5 backdrop-blur-md focus-within:ring-1">
-              <Search className="text-muted-foreground size-3.5" aria-hidden />
-              <span className="sr-only">Search songs</span>
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search title, artist, album"
-                className="placeholder:text-muted-foreground w-full bg-transparent text-xs outline-none"
-              />
-            </label>
-          )}
+          {songs.length > 0 && <SearchBox value={query} onChange={setQuery} />}
           <Button variant="primary" onClick={() => void libraryStore.importWithDialog()} disabled={!!importing}>
             <Upload /> Import
           </Button>

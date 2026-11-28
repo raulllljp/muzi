@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { motion } from 'motion/react'
 import { AlertTriangle, Gauge, Mic, RotateCw, Sparkles, X, Zap } from 'lucide-react'
 import { navigation, studioSelection } from '@/state/navigation'
 import type { SeparatorChoice, Song } from '@shared/ipc'
@@ -10,6 +9,18 @@ import { usePlayback } from '@/hooks/usePlayback'
 import { midiToName } from '@/lib/notes'
 import { cn } from '@/lib/utils'
 import { PitchOverview } from './PitchOverview'
+import { ProgressiveFluxLoader } from '@/components/ui/progressive-flux-loader'
+
+/** Phase labels at the exact points where the engine reports each stage (engine/muzi_engine/analysis.py). */
+const ANALYSIS_PHASES = [
+  { at: 0, label: 'Decoding audio' },
+  { at: 4, label: 'Loading the AI model' },
+  { at: 5, label: 'Separating the voice' },
+  { at: 81, label: 'Saving the tracks' },
+  { at: 86, label: 'Tracing the melody' },
+  { at: 97, label: 'Finding Sa' },
+  { at: 100, label: 'Done' },
+]
 
 function Segmented<T extends string>({
   value,
@@ -129,17 +140,19 @@ export function AnalysisCard({ song }: { song: Song }): React.JSX.Element {
       )}
 
       {busy && (
-        <div className="mt-4 space-y-1.5" role="status" aria-live="polite">
-          <div className="flex justify-between text-xs">
+        <div className="mt-4 space-y-2" data-testid="analysis-progress">
+          {/* 21st.dev Progressive Flux Loader, driven by the engine's real progress */}
+          <ProgressiveFluxLoader
+            value={status === 'queued' ? 0 : pct}
+            phases={status === 'queued' ? [{ at: 0, label: 'Waiting in line' }] : ANALYSIS_PHASES}
+            className="max-w-none gap-3"
+            textClassName="text-lg sm:text-lg text-foreground/80"
+            barClassName="h-3"
+            ariaLabel="Analysis progress"
+          />
+          <div className="text-muted-foreground flex justify-between text-[11px]" role="status" aria-live="polite">
             <span>{status === 'queued' ? 'Waiting for another song to finish…' : (progress?.stage ?? 'Starting…')}</span>
-            {status === 'running' && <span className="text-muted-foreground font-mono">{pct}%</span>}
-          </div>
-          <div className="bg-muted h-1.5 overflow-hidden rounded-full">
-            <motion.div
-              className="h-full rounded-full bg-[linear-gradient(90deg,var(--primary),var(--accent))]"
-              animate={{ width: `${status === 'queued' ? 0 : pct}%` }}
-              transition={{ ease: 'easeOut', duration: 0.25 }}
-            />
+            {status === 'running' && <span className="font-mono">{pct}%</span>}
           </div>
           <p className="text-muted-foreground text-[11px]">The first analysis after starting Muzi also loads the AI models (a few seconds).</p>
         </div>

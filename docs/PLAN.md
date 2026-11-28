@@ -66,7 +66,7 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 | 3. Analysis engine | Separation, RMVPE, tonic, confidence, caching, cancel, progress | ✅ Done — reviewed by you on real songs |
 | 4. Studio core | Mic capture, live pitch, calibration, Canvas graph, mix, loop | ✅ Done — reviewed by you singing |
 | 5. Scoring & Report | Scoring, report, difficult sections, feedback | ✅ Done — reviewed by you singing |
-| 6. Visual pass | Screen-by-screen 21st.dev integration with approval | 🔄 Shell and Home done (approved); next Library, Studio chrome, Report, Progress, Settings |
+| 6. Visual pass | Screen-by-screen 21st.dev integration with approval | ✅ Closed by your decision: shell, Home and Library (animated search, flux progress) done; remaining screens keep their current design |
 | 7. Practice extras | Slow-down, key change, recording & replay | ✅ Done (reviewed by you). Comparison/trends and count-in/metronome dropped by your decision |
 | 8. Validation | Profiling, varied songs, error handling | ⏳ |
 | 9. Packaging | Windows installer with Python runtime, models, FFmpeg | ⏳ |
@@ -130,6 +130,9 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
 
 - **2026-11-29** — Phase 6 (shell), approved by you: 21st.dev **Magnetic Dock** (Motiq / @rmahammad, MIT; tokens mapped to Muzi, current-screen dot, click-through hover zone, idle wave off, loop stops when settled) and **Aurora Background** (@pulkitxm, no licence stated — attribution kept; may be rewritten before public release; ¼-resolution canvas at 30 fps, paused in the Studio, hidden window and reduced motion respected, colours from Muzi's aurora tokens). Smoke 64/64. 21st.dev free tier: 2 component retrievals per day — Voice Orb (Caliper UI, @sarmaasis) pending for Home.
 - **2026-11-29** — Phase 6 (Home), built from your pasted 21st.dev prompts: **Voice Orb** (Caliper UI; driven by the real microphone as a warm-up that names the note you sing; stops animating at rest; Muzi colours), **Coverflow Carousel** (recent songs from your own album art, offline; click/Enter on the centre cover opens the Studio or Library; a drag never counts as a click; loops only with 4+ songs; Motion caption), **Interactive Grid** (violet cell glow over the stats). Plus a "Continue practising" quick start and weekly stats with counting numbers. No licence stated for these three components: attribution kept. Placeholders removed. The smoke-test window now ignores the real mouse (a stray click once navigated mid-test). Smoke 69/69.
+
+- **2026-11-29** — Phase 6 (Library), from your pasted prompts: **Border Beam** search (npm `border-beam` 1.4.1, MIT, vetted: no dependencies, no install scripts, no network/eval; beam only while searching; follows the theme) and **Progressive Flux Loader** for analysis progress (imported from Muzi's existing `motion` instead of installing `framer-motion`; violet→cyan; phase labels at the engine's real stage boundaries). Smoke 71/71 (the bar followed Decoding → Loading model → Separating → Tracing melody → Finding Sa).
+- **2026-11-29** — **UI design phase closed (your decision).** Studio chrome, Report, Progress and Settings keep their current design. Next: launching (Phase 9).
 
 ## Decision log
 
