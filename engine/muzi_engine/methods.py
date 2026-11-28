@@ -45,6 +45,12 @@ def register(server: Server) -> None:
 
         return device_info()
 
+    @server.method("variant.render", task=True)
+    def variant_render(ctx: TaskContext, analysisDir: str, speedPct: int, semitones: int) -> dict:  # noqa: N803
+        from .variants import render_variant
+
+        return render_variant(ctx, analysisDir, int(speedPct), int(semitones))
+
     @server.method("analysis.run", task=True)
     def analysis_run(ctx: TaskContext, inputPath: str, outputDir: str, separator: str = "melband") -> dict:  # noqa: N803
         from .analysis import run_analysis

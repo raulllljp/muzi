@@ -23,6 +23,7 @@ export function SessionGraph({
   octaveFree,
   tolerance,
   zeroCredit,
+  semitones = 0,
 }: {
   pitch: PitchData
   take: SessionTake
@@ -30,6 +31,7 @@ export function SessionGraph({
   octaveFree: boolean
   tolerance: number
   zeroCredit: number
+  semitones?: number
 }): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [hover, setHover] = useState<{ x: number; p: PhraseScore } | null>(null)
@@ -49,7 +51,8 @@ export function SessionGraph({
       g.setTransform(dpr, 0, 0, dpr, 0, 0)
       g.clearRect(0, 0, w, h)
 
-      const ref = rollingMedian(Float32Array.from(pitch.midi, (m) => (m == null ? NaN : m)))
+      // The take was sung in the practised key: shift the reference the same way
+      const ref = rollingMedian(Float32Array.from(pitch.midi, (m) => (m == null ? NaN : m + semitones)))
       const user = new Float32Array(ref.length).fill(NaN)
       take.midi.forEach((m, k) => {
         if (m != null && take.startFrame + k < user.length) user[take.startFrame + k] = m
@@ -145,7 +148,7 @@ export function SessionGraph({
     const ro = new ResizeObserver(draw)
     ro.observe(canvas)
     return () => ro.disconnect()
-  }, [pitch, take, phrases, octaveFree, tolerance, zeroCredit, hop, t0, t1])
+  }, [pitch, take, phrases, octaveFree, tolerance, zeroCredit, semitones, hop, t0, t1])
 
   return (
     <div className="relative">

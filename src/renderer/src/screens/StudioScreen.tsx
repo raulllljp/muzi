@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { variantKey } from '@shared/ipc'
+import { SpeedKeyControls, type Preparing } from '@/components/studio/SpeedKeyControls'
+import { pitchClassName } from '@/lib/notes'
 import { AnimatePresence, motion } from 'motion/react'
 import { AlertTriangle, ArrowLeft, Flag, Library, Settings2, X } from 'lucide-react'
 import { studio } from '@/audio/studio/StudioEngine'
@@ -62,10 +65,61 @@ export function StudioScreen({ onExit }: { onExit: () => void }): React.JSX.Elem
     }
   }, [])
 
+  // Speed / key: render the requested combination (once), then switch to it
+  const [preparing, setPreparing] = useState<Preparing | null>(null)
+  const [variantError, setVariantError] = useState<string | null>(null)
+  const requestRef = useRef(0)
+  useEffect(
+    () =>
+      window.muzi.variants.onProgress((p) => {
+        setPreparing((old) => (old && p.key === variantKey(old.speedPct, old.semitones) ? { ...old, fraction: p.fraction } : old))
+      }),
+    [],
+  )
+  // Clicks are settled for 0.7 s before rendering, so −1, −2, −3 in quick
+  // succession renders only −3 (each render takes ~30–40 s on a full song).
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const changeVariant = useCallback((speedPct: number, semitones: number) => {
+    const id = studio.getSnapshot().songId
+    if (!id) return
+    const req = ++requestRef.current
+    setVariantError(null)
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+    const snap = studio.getSnapshot()
+    if (speedPct === snap.speedPct && semitones === snap.semitones) {
+      // Back to what's already playing: just drop the pending request
+      setPreparing(null)
+      void window.muzi.variants.cancel()
+      return
+    }
+    const original = speedPct === 100 && semitones === 0
+    setPreparing({ speedPct, semitones, fraction: 0, waiting: true })
+    debounceRef.current = setTimeout(async () => {
+      if (req !== requestRef.current) return
+      if (!original) setPreparing({ speedPct, semitones, fraction: 0 })
+      try {
+        const key = original ? 'original' : await window.muzi.variants.prepare(id, speedPct, semitones)
+        if (req !== requestRef.current || key === null) return // superseded or cancelled
+        await studio.applyVariant(speedPct, semitones)
+      } catch (err) {
+        if (req === requestRef.current) setVariantError(`Could not prepare that speed/key: ${(err as Error).message}`)
+      } finally {
+        if (req === requestRef.current) setPreparing(null)
+      }
+    }, 700)
+  }, [])
+  const cancelVariant = (): void => {
+    requestRef.current++
+    if (debounceRef.current) clearTimeout(debounceRef.current)
+    setPreparing(null)
+    void window.muzi.variants.cancel()
+  }
+
   useEffect(() => {
     if (!songId) return
     studioSelection.set(songId)
     setLoopA(null)
+    if (requestRef.current) cancelVariant()
     void studio.load(songId).then(() => {
       // Opened via "Loop it" in a report: start on that section
       const req = studioLoopRequest.take(songId)
@@ -155,7 +209,11 @@ export function StudioScreen({ onExit }: { onExit: () => void }): React.JSX.Elem
       if (e.key === 'Escape' && settingsOpen) {
         e.stopImmediatePropagation()
         setSettingsOpen(false)
-      } else if (e.code === 'Space') {
+        return
+      }
+      // With a button focused, Space/arrows belong to it (Space would "click" it too)
+      if (t.closest('button')) return
+      if (e.code === 'Space') {
         e.preventDefault()
         studio.toggle()
       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -170,7 +228,8 @@ export function StudioScreen({ onExit }: { onExit: () => void }): React.JSX.Elem
   })
 
   const song = ready.find((s) => s.id === songId) ?? null
-  const tonicPc = studio.pitch?.tonic?.pitchClass ?? 0
+  // Sa moves with the key
+  const tonicPc = ((studio.pitch?.tonic?.pitchClass ?? 0) + snap.semitones + 12) % 12
   const latencyStale = prefs.latencyMs >= 0 && !!prefs.latencyOutputLabel && !!outputLabel && prefs.latencyOutputLabel !== outputLabel
 
   // ---- empty state -----------------------------------------------------------
@@ -212,7 +271,7 @@ export function StudioScreen({ onExit }: { onExit: () => void }): React.JSX.Elem
         </select>
         {studio.pitch?.tonic && (
           <span className="text-muted-foreground text-xs">
-            Sa = <span className="text-foreground font-medium">{studio.pitch.tonic.name}</span>
+            Sa = <span className="text-foreground font-medium">{pitchClassName(tonicPc)}</span>
           </span>
         )}
         <div className="ml-auto flex items-center gap-2">
@@ -290,7 +349,18 @@ export function StudioScreen({ onExit }: { onExit: () => void }): React.JSX.Elem
         }}
         onVolume={setVolume}
         onToggleMic={toggleMic}
+        speedKey={
+          <SpeedKeyControls
+            speedPct={snap.speedPct}
+            semitones={snap.semitones}
+            preparing={preparing}
+            disabled={snap.status !== 'ready' && snap.status !== 'playing'}
+            onChange={changeVariant}
+            onCancel={cancelVariant}
+          />
+        }
       />
+      {variantError && <p className="text-destructive -mt-1 text-xs">{variantError}</p>}
 
       <MicCheckDialog open={micCheck} onClose={() => setMicCheck(false)} />
       <CalibrationDialog

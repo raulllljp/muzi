@@ -26,3 +26,6 @@ engine/models/
 
 # Local listening comparisons (contain song audio)
 benchmark/
+
+# Third-party binaries (downloaded, not committed)
+engine/tools/

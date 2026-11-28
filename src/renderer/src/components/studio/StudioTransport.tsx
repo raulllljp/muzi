@@ -47,7 +47,9 @@ export function StudioTransport({
   onClearLoop,
   onVolume,
   onToggleMic,
+  speedKey,
 }: {
+  speedKey?: React.ReactNode
   snap: StudioSnapshot
   loopA: number | null
   onSetA: () => void
@@ -116,6 +118,8 @@ export function StudioTransport({
         <Slider label="Voice" value={snap.vocalsVolume} onChange={(v) => onVolume('vocalsVolume', v)} />
         <Slider label="Music" value={snap.musicVolume} onChange={(v) => onVolume('musicVolume', v)} />
       </div>
+
+      {speedKey}
 
       <Button
         className={cn('ml-auto', micOn && 'border-on-pitch/50 text-on-pitch')}

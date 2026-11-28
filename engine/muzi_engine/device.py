@@ -27,6 +27,11 @@ def models_dir() -> Path:
     return Path(__file__).resolve().parents[1] / "models"
 
 
+def tools_dir() -> Path:
+    """Third-party command-line tools (e.g. Rubber Band), next to the models."""
+    return Path(__file__).resolve().parents[1] / "tools"
+
+
 def free_gpu_memory() -> None:
     import gc
 

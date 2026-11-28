@@ -1,7 +1,7 @@
 import { net, protocol } from 'electron'
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import type { MediaKind } from '@shared/ipc'
+import { VARIANT_KEY_RE, type MediaKind } from '@shared/ipc'
 import type { LibraryStore } from './library/libraryStore'
 import { isSongId, type LibraryPaths } from './library/paths'
 
@@ -40,11 +40,20 @@ export function handleMediaProtocol(store: LibraryStore, paths: LibraryPaths): v
   protocol.handle(MEDIA_SCHEME, async (request) => {
     const url = new URL(request.url)
     const [, songId, kind, ...rest] = url.pathname.split('/')
-    if (url.host !== 'song' || rest.length || !isSongId(songId) || !kind || !Object.hasOwn(KINDS, kind)) {
-      return new Response('Not found', { status: 404 })
-    }
+    if (url.host !== 'song' || !isSongId(songId) || !kind) return new Response('Not found', { status: 404 })
     const files = store.files(songId)
-    const fileName = files && KINDS[kind as MediaKind](files)
+    let fileName: string | null = null
+    if (kind === 'variant') {
+      // /variant/<key>/<stem>: key and stem are checked against fixed patterns
+      const [key, stem, ...extra] = rest
+      if (extra.length || !key || !VARIANT_KEY_RE.test(key) || (stem !== 'vocals' && stem !== 'instrumental')) {
+        return new Response('Not found', { status: 404 })
+      }
+      fileName = files && `analysis/variants/${key}/${stem}.flac`
+    } else {
+      if (rest.length || !Object.hasOwn(KINDS, kind)) return new Response('Not found', { status: 404 })
+      fileName = files && KINDS[kind as MediaKind](files)
+    }
     if (!fileName || !existsSync(paths.songFile(songId, fileName))) return new Response('Not found', { status: 404 })
 
     const upstream = await net.fetch(pathToFileURL(paths.songFile(songId, fileName)).toString())

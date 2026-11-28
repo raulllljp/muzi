@@ -40,6 +40,8 @@ export class PlaybackEngine {
   /** song position (s) at that moment, or the paused position */
   private offset = 0
   private loadToken = 0
+  private playToken = 0
+  private starting = false
   private listeners = new Set<() => void>()
   private snapshot: PlaybackSnapshot = { songId: null, track: 'original', status: 'idle', durationSec: 0, volume: 0.9, error: null }
 
@@ -102,16 +104,28 @@ export class PlaybackEngine {
     }
   }
 
+  /** Safe to call repeatedly; pause/seek cancel a start still waiting for the audio device. */
   async play(): Promise<void> {
-    if (!this.buffer || this.snapshot.status === 'playing') return
+    if (!this.buffer || this.snapshot.status === 'playing' || this.starting) return
     const ctx = this.context()
-    await ctx.resume()
+    const token = ++this.playToken
+    if (ctx.state !== 'running') {
+      this.starting = true
+      try {
+        await ctx.resume()
+      } finally {
+        this.starting = false
+      }
+      // Re-read: the status may have changed while we awaited the device
+      if (token !== this.playToken || !this.buffer || this.getSnapshot().status === ('playing' as PlaybackStatus)) return
+    }
     if (this.offset >= this.buffer.duration - 0.01) this.offset = 0
     this.startSource(this.offset)
     this.update({ status: 'playing' })
   }
 
   pause(): void {
+    this.playToken++
     if (this.snapshot.status !== 'playing') return
     this.offset = this.getPosition()
     this.stopSource()
@@ -119,12 +133,13 @@ export class PlaybackEngine {
   }
 
   toggle(): void {
-    if (this.snapshot.status === 'playing') this.pause()
+    if (this.snapshot.status === 'playing' || this.starting) this.pause()
     else void this.play()
   }
 
   seek(seconds: number): void {
     if (!this.buffer) return
+    this.playToken++
     const t = Math.min(Math.max(0, seconds), this.buffer.duration)
     if (this.snapshot.status === 'playing') {
       this.stopSource()
@@ -163,6 +178,7 @@ export class PlaybackEngine {
 
   // -- internals ----------------------------------------------------------------
   private startSource(at: number): void {
+    this.stopSource() // never leave an older source running untracked
     const ctx = this.context()
     const src = ctx.createBufferSource()
     src.buffer = this.buffer
@@ -207,3 +223,6 @@ export class PlaybackEngine {
 
 /** The app-wide player. */
 export const playback = new PlaybackEngine()
+
+// Dev only: a hot-reloaded copy of this file must not leave the old player running
+import.meta.hot?.dispose(() => playback.unload())

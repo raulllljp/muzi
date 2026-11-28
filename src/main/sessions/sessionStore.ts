@@ -37,6 +37,8 @@ export function validateSave(req: unknown): asserts req is SessionSaveRequest {
     finite(r.result.pitch, 0, 1) && finite(r.result.timing, 0, 1) && finite(r.result.coverage, 0, 1) && finite(r.result.scoredSec, 0, 36_000) &&
     Array.isArray(r.result.phrases) && r.result.phrases.length <= 5000 &&
     !!r.settings && finite(r.settings.latencyMs, -1, 1000) && typeof r.settings.octaveFree === 'boolean' &&
+    (r.settings.speedPct === undefined || finite(r.settings.speedPct, 50, 100)) &&
+    (r.settings.semitones === undefined || (Number.isInteger(r.settings.semitones) && Math.abs(r.settings.semitones) <= 12)) &&
     !!t && finite(t.hopSec, 0.001, 1) && finite(t.startFrame, 0, 1e7) &&
     Array.isArray(t.midi) && Array.isArray(t.attempted) && t.midi.length === t.attempted.length && t.midi.length <= 400_000 &&
     t.midi.every((m) => m === null || finite(m, 0, 140))

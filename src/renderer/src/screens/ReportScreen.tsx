@@ -113,6 +113,12 @@ export function ReportScreen(): React.JSX.Element {
               )}
               {prevBest !== null && !isBest && <span className="bg-muted rounded-full px-2.5 py-1">Personal best {prevBest}</span>}
               {!earlier.length && <span className="bg-muted rounded-full px-2.5 py-1">First scored take of this song</span>}
+              {((d.settings.speedPct ?? 100) !== 100 || (d.settings.semitones ?? 0) !== 0) && (
+                <span className="bg-accent/15 text-accent rounded-full px-2.5 py-1" data-testid="report-practice-settings">
+                  Practised at {d.settings.speedPct ?? 100}% speed
+                  {d.settings.semitones ? `, key ${d.settings.semitones > 0 ? '+' : '−'}${Math.abs(d.settings.semitones)}` : ''}
+                </span>
+              )}
             </div>
           </div>
           <div className="flex flex-col gap-2">
@@ -154,7 +160,7 @@ export function ReportScreen(): React.JSX.Element {
             </div>
           </div>
           {pitch && take ? (
-            <SessionGraph pitch={pitch} take={take} phrases={r.phrases} octaveFree={d.settings.octaveFree} tolerance={d.settings.toleranceCents} zeroCredit={d.settings.zeroCreditCents} />
+            <SessionGraph pitch={pitch} take={take} phrases={r.phrases} octaveFree={d.settings.octaveFree} tolerance={d.settings.toleranceCents} zeroCredit={d.settings.zeroCreditCents} semitones={d.settings.semitones ?? 0} />
           ) : (
             <p className="text-muted-foreground py-10 text-center text-xs">The detailed graph isn't available (the song's analysis or this take's data is missing).</p>
           )}

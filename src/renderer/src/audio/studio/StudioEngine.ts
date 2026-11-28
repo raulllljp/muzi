@@ -1,4 +1,4 @@
-import { mediaUrl, PITCH_TOLERANCE_CENTS, type PitchData } from '@shared/ipc'
+import { mediaUrl, PITCH_TOLERANCE_CENTS, variantKey, variantUrl, type PitchData } from '@shared/ipc'
 import workletUrl from '../pitch/pitchWorklet.ts?worker&url'
 import type { PitchFrame } from '../pitch/pitchWorklet'
 import { JumpFilter } from '../pitch/jumpFilter'
@@ -22,6 +22,9 @@ export interface StudioSnapshot {
   latencyMs: number
   calibrated: boolean
   octaveFree: boolean
+  /** Practice speed in percent (100 = original) and key shift in semitones */
+  speedPct: number
+  semitones: number
 }
 
 /** Live values, mutated in place ~100×/s; read them from animation frames, not React. */
@@ -69,11 +72,17 @@ export class StudioEngine {
   private listeners = new Set<() => void>()
   private frameListeners = new Set<(frames: PitchFrame[]) => void>()
   private recent: number[] = [] // last voiced raw MIDI values for a steadier readout
+  private starting = false
+  private playToken = 0
   private jump = new JumpFilter()
 
   /** Reference contour (MIDI, NaN = unvoiced) and the user's take on the same 10 ms grid. */
   pitch: PitchData | null = null
   ref = new Float32Array(0)
+  /** Reference in the song's original key (ref = baseRef + semitones) */
+  private baseRef = new Float32Array(0)
+  /** Playback speed factor: song seconds per buffer second (0.85 at 85 %) */
+  private rate = 1
   user = new Float32Array(0)
   /** 1 where the frame was played while the mic was on (what gets scored) */
   attempted = new Uint8Array(0)
@@ -91,7 +100,7 @@ export class StudioEngine {
   private snap: StudioSnapshot = {
     songId: null, status: 'idle', error: null, durationSec: 0, loop: null,
     mic: 'off', micError: null, micLabel: '', vocalsVolume: 0.5, musicVolume: 0.9,
-    latencyMs: -1, calibrated: false, octaveFree: true,
+    latencyMs: -1, calibrated: false, octaveFree: true, speedPct: 100, semitones: 0,
   }
 
   // -- store ------------------------------------------------------------------
@@ -168,11 +177,13 @@ export class StudioEngine {
       this.stems = { vocals, music }
       this.pitch = pitch
       this.hopSec = pitch.hopSec
-      this.ref = Float32Array.from(pitch.midi, (m) => (m == null ? NaN : m))
+      this.baseRef = Float32Array.from(pitch.midi, (m) => (m == null ? NaN : m))
+      this.ref = this.baseRef.slice()
+      this.rate = 1
       this.user = new Float32Array(pitch.frameCount).fill(NaN)
       this.attempted = new Uint8Array(pitch.frameCount)
       this.takeStartedAt = 0
-      this.update({ status: 'ready', durationSec: Math.min(vocals.duration, music.duration) })
+      this.update({ status: 'ready', durationSec: Math.min(vocals.duration, music.duration), speedPct: 100, semitones: 0 })
     } catch (err) {
       if (token !== this.loadToken) return
       console.error('Studio load failed', err)
@@ -180,17 +191,75 @@ export class StudioEngine {
     }
   }
 
-  // -- transport ----------------------------------------------------------------
-  async play(): Promise<void> {
-    if (!this.stems || this.snap.status === 'playing') return
+  /**
+   * Switches to stems rendered at another speed and/or key (already prepared by
+   * the engine). Position, loop and play state carry over in song time.
+   * A key change shifts the reference line and starts a fresh take, because
+   * notes sung in the old key would no longer match.
+   */
+  async applyVariant(speedPct: number, semitones: number): Promise<void> {
+    const songId = this.snap.songId
+    if (!songId || !this.stems) return
+    if (speedPct === this.snap.speedPct && semitones === this.snap.semitones) return
     const ctx = this.context()
-    await ctx.resume()
+    const original = speedPct === 100 && semitones === 0
+    const key = variantKey(speedPct, semitones)
+    const get = async (stem: 'vocals' | 'instrumental'): Promise<AudioBuffer> => {
+      const r = await fetch(original ? mediaUrl(songId, stem) : variantUrl(songId, key, stem))
+      if (!r.ok) throw new Error(`${stem}: HTTP ${r.status}`)
+      return ctx.decodeAudioData(await r.arrayBuffer())
+    }
+    const [vocals, music] = await Promise.all([get('vocals'), get('instrumental')])
+    if (this.snap.songId !== songId) return
+
+    const pos = this.getPosition()
+    const wasPlaying = this.snap.status === 'playing'
+    this.stop()
+    this.stems = { vocals, music }
+    this.rate = speedPct / 100
+    if (semitones !== this.snap.semitones) {
+      this.ref = Float32Array.from(this.baseRef, (m) => m + semitones)
+      this.clearTake()
+    }
+    this.update({ speedPct, semitones, durationSec: Math.min(vocals.duration, music.duration) * this.rate })
+    this.offset = pos
+    this.recent = []
+    this.jump.reset()
+    if (wasPlaying) this.startSources(pos)
+  }
+
+  // -- transport ----------------------------------------------------------------
+  /**
+   * Starts playback. Safe to call repeatedly: a call while a start is pending
+   * is ignored, and pause/seek cancel a pending start (waking a Bluetooth
+   * output can take a moment, which used to let two starts overlap).
+   */
+  async play(): Promise<void> {
+    if (!this.stems || this.snap.status === 'playing' || this.starting) return
+    const ctx = this.context()
+    const token = ++this.playToken
+    if (ctx.state !== 'running') {
+      this.starting = true
+      try {
+        await ctx.resume()
+      } finally {
+        this.starting = false
+      }
+      // Re-read: the status may have changed while we awaited the device
+      if (token !== this.playToken || !this.stems || this.getSnapshot().status === ('playing' as StudioStatus)) return
+    }
     if (this.offset >= this.snap.durationSec - 0.05) this.offset = this.snap.loop?.start ?? 0
     this.startSources(this.offset)
     this.update({ status: 'playing' })
   }
 
+  /** Number of stem sources currently scheduled (2 while playing, else 0). For tests. */
+  activeSources(): number {
+    return this.sources.length
+  }
+
   pause(): void {
+    this.playToken++ // cancels a start that is still waiting for the device
     if (this.snap.status !== 'playing') return
     this.offset = this.getPosition()
     this.stop()
@@ -198,12 +267,13 @@ export class StudioEngine {
   }
 
   toggle(): void {
-    if (this.snap.status === 'playing') this.pause()
+    if (this.snap.status === 'playing' || this.starting) this.pause()
     else void this.play()
   }
 
   seek(t: number): void {
     if (!this.stems) return
+    this.playToken++
     let pos = Math.min(Math.max(0, t), this.snap.durationSec)
     const loop = this.snap.loop
     if (loop && (pos < loop.start || pos >= loop.end)) pos = loop.start
@@ -233,7 +303,7 @@ export class StudioEngine {
   /** Where the audio being scheduled is, in song seconds. */
   getPosition(): number {
     if (this.snap.status !== 'playing' || !this.anchor || !this.ctx) return this.offset
-    return Math.min(songTimeAt(this.ctx.currentTime, this.anchor), this.snap.durationSec)
+    return Math.min(songTimeAt(this.ctx.currentTime, this.anchor) * this.rate, this.snap.durationSec)
   }
 
   /** Where the audio the listener is *hearing* is (accounts for output delay, e.g. Bluetooth). */
@@ -243,7 +313,8 @@ export class StudioEngine {
     // so the rest is how far behind the scheduled audio your ears are.
     const outDelay = this.snap.latencyMs >= 0 ? Math.max(0, this.latencySec - MIC_PATH_SEC) : this.ctx.outputLatency || 0
     const t = this.ctx.currentTime - outDelay
-    return t < this.anchor.ctxStart ? this.anchor.songStart : Math.min(songTimeAt(t, this.anchor), this.snap.durationSec)
+    const bufT = t < this.anchor.ctxStart ? this.anchor.songStart : songTimeAt(t, this.anchor)
+    return Math.min(bufT * this.rate, this.snap.durationSec)
   }
 
   /** Forget the current take (the user's sung line). */
@@ -260,10 +331,14 @@ export class StudioEngine {
     return n * this.hopSec
   }
 
+  /** Starts both stems at song time `at`. The anchor is kept in buffer time (song time ÷ rate). */
   private startSources(at: number): void {
+    this.stop() // never leave an older pair of sources running untracked
     const ctx = this.context()
     const when = ctx.currentTime + START_DELAY
-    const loop = this.snap.loop
+    const r = this.rate
+    const loop = this.snap.loop ? { start: this.snap.loop.start / r, end: this.snap.loop.end / r } : null
+    at = at / r
     const srcs = [
       [this.stems!.vocals, this.vocalsGain!],
       [this.stems!.music, this.musicGain!],
@@ -376,7 +451,7 @@ export class StudioEngine {
       // Place on the song timeline: this voice answers what was heard `lat` earlier
       let songT = NaN
       if (playing && f.t - lat >= this.anchor!.ctxStart) {
-        songT = songTimeAt(f.t - lat, this.anchor!)
+        songT = songTimeAt(f.t - lat, this.anchor!) * this.rate
         const i = Math.round(songT / this.hopSec)
         if (i >= 0 && i < this.user.length) {
           this.user[i] = midi
@@ -417,3 +492,13 @@ export class StudioEngine {
 }
 
 export const studio = new StudioEngine()
+
+// Dev only: when this file is hot-reloaded, silence the old engine so two
+// engines never play at once
+import.meta.hot?.dispose(() => {
+  studio.release()
+  void studio.context().close()
+})
+
+// The automated smoke test (and only it) inspects the engine directly
+if (location.hash === '#smoke') (window as unknown as { __muziStudio: StudioEngine }).__muziStudio = studio

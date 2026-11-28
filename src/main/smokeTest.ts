@@ -295,6 +295,102 @@ export async function runSmokeTest(win: BrowserWindow, engine: EngineClient, out
       const remaining = await js<unknown[]>(`window.muzi.sessions.list()`)
       const rows = await js<number>(`document.querySelectorAll('[data-testid="session-list"] li').length`)
       check('progress: take deleted after confirmation', asked && remaining.length === 0 && rows === 0, `confirm ${asked}, left ${remaining.length}, rows ${rows}`)
+
+      // ---- Speed and key (Rubber Band) -------------------------------------------
+      await press('3')
+      await wait(2500)
+      const waitReady = async (label: string): Promise<{ sawProgress: boolean; ms: number }> => {
+        const t0 = Date.now()
+        let sawProgress = false
+        while (Date.now() - t0 < 120_000) {
+          // busy covers the click-settling delay as well as the render itself
+          const busy = await js<boolean>(`document.querySelector('[data-testid="speed-key"]')?.dataset.busy === 'yes'`)
+          sawProgress ||= await js<boolean>(`!!document.querySelector('[data-testid="variant-progress"]')`)
+          if (!busy && Date.now() - t0 > 300) break
+          await wait(150)
+        }
+        console.log(`[smoke] (${label} ready after ${Date.now() - t0} ms)`)
+        return { sawProgress, ms: Date.now() - t0 }
+      }
+      await js(`(() => { const s = document.querySelector('select[aria-label="Practice speed"]'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, '80'); s.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+      const sp = await waitReady('80% speed')
+      // The clock shows song time, so at 80 % it advances 0.8 s per real second
+      await js(`document.querySelector('button[aria-label="Restart"]').click()`)
+      await js(`document.querySelector('button[aria-label="Play"]').click()`)
+      await wait(7000)
+      const clock80 = await js<string>(`document.querySelector('[data-testid="studio-time"]').textContent`)
+      await js(`document.querySelector('button[aria-label="Pause"]')?.click()`)
+      check('speed: 80% renders and plays slower (7 s real → 0:05 song)', sp.sawProgress && clock80 === '0:05', clock80)
+      await js(`document.querySelector('button[aria-label="Key down a semitone"]').click()`)
+      await wait(150)
+      await js(`document.querySelector('button[aria-label="Key down a semitone"]').click()`)
+      await waitReady('key -2')
+      const keyText = await js<string>(`document.querySelector('[data-testid="key-value"]').textContent`)
+      check('key: set to −2', keyText === '−2', keyText)
+
+      await js(`document.querySelector('button[aria-label="Restart"]').click()`)
+      await js(`document.querySelector('button[aria-label="Play"]').click()`)
+      const targets = await js<string[]>(`(async () => {
+        const seen = new Set()
+        for (let i = 0; i < 70; i++) { const t = document.querySelector('[data-testid="readout-you"]')?.parentElement?.previousElementSibling?.querySelector('div:last-child')?.textContent; if (t && t !== '–') seen.add(t); await new Promise(r => setTimeout(r, 100)) }
+        return [...seen]
+      })()`)
+      const shifted = ['A♯3', 'D4', 'F4', 'C4']
+      check('key: target notes shifted down 2 semitones', targets.length >= 2 && targets.every((t) => shifted.includes(t)), targets.join(' '))
+
+      await clickBtn('Finish & score')
+      let reportUp = false
+      for (let i = 0; i < 20 && !reportUp; i++) {
+        await wait(300)
+        reportUp = await js<boolean>(`!!document.querySelector('[data-testid="report-practice-settings"]')`)
+      }
+      const chip = await js<string>(`document.querySelector('[data-testid="report-practice-settings"]')?.textContent ?? ''`)
+      check('report: shows practice speed and key', /80% speed, key −2/.test(chip), chip)
+      await shot('report-speed-key')
+
+      // ---- Regression: playback must never stack (bug reported 2026-11-29) ----------
+      await press('3')
+      await wait(2500)
+      const stack = await js<{ afterDoublePlay: number; afterSpaceOnButton: number; afterToggles: [number, string]; afterPause: number }>(`(async () => {
+        const s = window.__muziStudio
+        const w = (ms) => new Promise((r) => setTimeout(r, ms))
+        s.pause()
+        await s.context().suspend()                // slow device wake-up, like Bluetooth
+        await Promise.all([s.play(), s.play()])    // two starts at once
+        await w(300)
+        const afterDoublePlay = s.activeSources()
+        s.pause(); await w(100)
+        const btn = document.querySelector('button[aria-label="Play"]')
+        btn.focus()
+        btn.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))
+        btn.click()                                // what the browser does for Space on a focused button
+        await w(400)
+        const afterSpaceOnButton = s.activeSources()
+        for (let i = 0; i < 7; i++) { s.toggle(); await w(15) }
+        await w(400)
+        const afterToggles = [s.activeSources(), s.getSnapshot().status]
+        s.pause(); await w(100)
+        return { afterDoublePlay, afterSpaceOnButton, afterToggles, afterPause: s.activeSources() }
+      })()`)
+      const consistent = (stack.afterToggles[0] === 2 && stack.afterToggles[1] === 'playing') || (stack.afterToggles[0] === 0 && stack.afterToggles[1] !== 'playing')
+      check(
+        'regression: no stacked playback (double play, Space on focused button, rapid toggles)',
+        stack.afterDoublePlay === 2 && stack.afterSpaceOnButton === 2 && consistent && stack.afterPause === 0,
+        JSON.stringify(stack),
+      )
+
+      // ---- Regression: rapid key clicks render only the final key ------------------
+      const keyBefore = await js<string>(`document.querySelector('[data-testid="key-value"]').textContent`)
+      for (let i = 0; i < 3; i++) {
+        await js(`document.querySelector('button[aria-label="Key down a semitone"]').click()`)
+        await wait(120)
+      }
+      await wait(1000)
+      await waitReady('key −3 more')
+      const keyAfter = await js<string>(`document.querySelector('[data-testid="key-value"]').textContent`)
+      const keyErr = await js<string>(`[...document.querySelectorAll('p.text-destructive')].map(p => p.textContent).join(' ')`)
+      const toNum = (t: string): number => (t === 'Original' ? 0 : Number(t.replace('−', '-')))
+      check('regression: rapid key clicks settle on the last one, no error', toNum(keyAfter) === toNum(keyBefore) - 3 && !keyErr, `${keyBefore} → ${keyAfter}${keyErr ? ` · ${keyErr}` : ''}`)
     }
   } catch (err) {
     check('smoke test crashed', false, String(err))

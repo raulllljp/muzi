@@ -11,6 +11,7 @@ import {
   type ThemeMode,
 } from '@shared/ipc'
 import type { AnalysisService } from './analysis/analysisService'
+import { VariantService } from './analysis/variantService'
 import { validateSave, type SessionStore } from './sessions/sessionStore'
 import type { Importer } from './library/importer'
 import type { LibraryStore } from './library/libraryStore'
@@ -29,6 +30,7 @@ interface Deps {
   importer: Importer
   analysis: AnalysisService
   sessions: SessionStore
+  variants: VariantService
   sqlite: string
 }
 
@@ -47,7 +49,7 @@ function isThemeMode(v: unknown): v is ThemeMode {
   return v === 'dark' || v === 'light' || v === 'system'
 }
 
-export function registerIpc({ getWindow, settings, engine, library, importer, analysis, sessions, sqlite }: Deps): void {
+export function registerIpc({ getWindow, settings, engine, library, importer, analysis, sessions, variants, sqlite }: Deps): void {
   const send = (channel: string, payload: unknown): void => {
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
@@ -183,4 +185,12 @@ export function registerIpc({ getWindow, settings, engine, library, importer, an
   handle(Invoke.sessionsGet, (_e, id: unknown) => sessions.get(sessionId(id)))
   handle(Invoke.sessionsTake, (_e, id: unknown) => sessions.take(sessionId(id)))
   handle(Invoke.sessionsRemove, (_e, id: unknown) => sessions.remove(sessionId(id)))
+
+  // -- Speed / key variants ------------------------------------------------------
+  handle(Invoke.variantPrepare, (_e, songId: unknown, speedPct: unknown, semitones: unknown) => {
+    if (!isSongId(songId)) throw new Error('Invalid song id')
+    VariantService.validate(speedPct, semitones)
+    return variants.prepare(songId, speedPct, semitones as number)
+  })
+  handle(Invoke.variantCancel, () => variants.cancel())
 }

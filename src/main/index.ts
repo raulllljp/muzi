@@ -9,6 +9,7 @@ import { EngineClient } from './engine/engineClient'
 import { resolveEngineLaunch } from './engine/launch'
 import { AnalysisService } from './analysis/analysisService'
 import { SessionStore } from './sessions/sessionStore'
+import { VariantService } from './analysis/variantService'
 import { registerIpc } from './ipc'
 import { Importer } from './library/importer'
 import { LibraryStore } from './library/libraryStore'
@@ -69,8 +70,9 @@ function createWindow(): BrowserWindow {
   win.once('ready-to-show', () => win.show())
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
-  if (devUrl) void win.loadURL(devUrl)
-  else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'))
+  const hash = smokeDir ? 'smoke' : undefined // lets the smoke test reach test hooks
+  if (devUrl) void win.loadURL(hash ? `${devUrl}#${hash}` : devUrl)
+  else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'), { hash })
 
   return win
 }
@@ -110,7 +112,8 @@ if (!app.requestSingleInstanceLock()) {
 
     nativeTheme.themeSource = settings.get('appearance.theme')
     const sessions = new SessionStore(db, libraryPaths)
-    registerIpc({ getWindow: () => mainWindow, settings, engine, library, importer, analysis, sessions, sqlite: sqliteVersion(db) })
+    const variants = new VariantService(engine, library, libraryPaths, (p) => mainWindow?.webContents.send(Events.variantProgress, p))
+    registerIpc({ getWindow: () => mainWindow, settings, engine, library, importer, analysis, sessions, variants, sqlite: sqliteVersion(db) })
 
     nativeTheme.on('updated', () => {
       const resolved = applyTheme(settings.get('appearance.theme'), mainWindow)

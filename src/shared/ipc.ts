@@ -152,6 +152,29 @@ export type MediaKind = 'audio' | 'cover' | 'vocals' | 'instrumental' | 'pitch'
 /** URL the renderer uses to load a song's files (served by main, library files only). */
 export const mediaUrl = (songId: string, kind: MediaKind): string => `muzi-media://song/${songId}/${kind}`
 
+/** URL of a stem rendered at another speed/key. */
+export const variantUrl = (songId: string, key: string, stem: 'vocals' | 'instrumental'): string =>
+  `muzi-media://song/${songId}/variant/${key}/${stem}`
+
+// ---------------------------------------------------------------------------
+// Speed / key variants
+// ---------------------------------------------------------------------------
+
+export const SPEED_STEPS = [70, 75, 80, 85, 90, 95, 100] as const
+export const KEY_MIN = -6
+export const KEY_MAX = 6
+
+export const variantKey = (speedPct: number, semitones: number): string =>
+  `s${speedPct}_k${semitones >= 0 ? '+' : ''}${semitones}`
+export const VARIANT_KEY_RE = /^s(70|75|80|85|90|95|100)_k([+-][0-6])$/
+
+export interface VariantProgress {
+  songId: string
+  key: string
+  fraction: number
+  stage: string
+}
+
 // ---------------------------------------------------------------------------
 // Practice sessions
 // ---------------------------------------------------------------------------
@@ -161,6 +184,10 @@ export interface SessionSettings {
   octaveFree: boolean
   toleranceCents: number
   zeroCreditCents: number
+  /** Practice speed (100 = original); absent in sessions saved before speed/key existed */
+  speedPct?: number
+  /** Key shift in semitones; the take's pitch is in the shifted key */
+  semitones?: number
 }
 
 export interface SessionTake {
@@ -263,6 +290,8 @@ export const Invoke = {
   sessionsGet: 'sessions:get',
   sessionsTake: 'sessions:take',
   sessionsRemove: 'sessions:remove',
+  variantPrepare: 'variant:prepare',
+  variantCancel: 'variant:cancel',
 } as const
 
 /** Event channels (main → renderer, via webContents.send). */
@@ -273,6 +302,7 @@ export const Events = {
   importProgress: 'library:import-progress',
   libraryChanged: 'library:changed',
   analysisProgress: 'analysis:progress',
+  variantProgress: 'variant:progress',
 } as const
 
 /** The API exposed to the renderer as `window.muzi`. */
@@ -324,6 +354,15 @@ export interface MuziApi {
     get(id: string): Promise<SessionDetail | null>
     take(id: string): Promise<SessionTake | null>
     remove(id: string): Promise<void>
+  }
+  variants: {
+    /**
+     * Ensures stems exist at this speed/key (renders once, ~30–40 s, then cached).
+     * Resolves with the variant key, or null if it was cancelled.
+     */
+    prepare(songId: string, speedPct: number, semitones: number): Promise<string | null>
+    cancel(): Promise<void>
+    onProgress(cb: (p: VariantProgress) => void): () => void
   }
   files: {
     /** Absolute path of a File from a drag-and-drop event ('' if it has none). */

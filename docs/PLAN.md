@@ -67,7 +67,7 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 | 4. Studio core | Mic capture, live pitch, calibration, Canvas graph, mix, loop | ✅ Done — reviewed by you singing |
 | 5. Scoring & Report | Scoring, report, difficult sections, feedback | ✅ Done — reviewed by you singing |
 | 6. Visual pass | Screen-by-screen 21st.dev integration with approval | ⏳ |
-| 7. Practice extras | Slow-down, key change, count-in, recording, comparison, trends | ⏳ |
+| 7. Practice extras | Slow-down, key change, count-in, recording, comparison, trends | 🔄 Speed + key done (reviewed by you); count-in, recording, comparison/trends pending |
 | 8. Validation | Profiling, varied songs, error handling | ⏳ |
 | 9. Packaging | Windows installer with Python runtime, models, FFmpeg | ⏳ |
 
@@ -119,6 +119,11 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
   Your review: after lowering the mic input level (Mic check said "too loud", i.e. clipping), the line became much more continuous. Added on request: delete takes from Progress and from the Report (with confirmation). Smoke 49/49.
   Verified (Phase 5): 75/75 Vitest (simulated singers: perfect ≥ 99, 30 c sharp = full credit, 80 c = half, octave-low folding, 200 ms late, missing half, unattempted/unreliable excluded, wrong notes < 45, weak phrase located; 6.5-min song scored in ~100 ms; feedback texts; session store validation and cascade); smoke 46/46: fake singer's full take auto-scored **100**, feedback shown, session saved, too-short take explained and not saved.
 
+- **2026-11-29** — Phase 7 (part 1): speed (70–100 %) and key (−6…+6 st). Rubber Band 4.0.0 CLI (signed by Particular Programs Ltd) in `engine/tools/rubberband/` (git-ignored). Engine `variant.render`: stems cut into 20 s chunks, rendered in parallel with the R3 engine (formant preservation on vocals), phase-aligned (±10 ms cross-correlation) and crossfaded, soft-limited, cached in `analysis/variants/<key>/`. Studio: Speed select + Key stepper; renders in the background while you keep practising, then switches at the same song position; the clock, loops, pitch line and reports stay in song time; key shifts the reference (Sa moves too) and starts a fresh take. Sessions record speed/key; the Report shows them and shifts its graph accordingly.
+  Measured: full 6.5-min song at 85 % / −2 renders in ~37 s (vs ~5 min unchunked). R2 engine rejected (only ~4 % faster overall here, 14 c error at joins).
+  **Bugs you found, fixed (2026-11-29):** (1) *Playback stacking / starting on its own*: `play()` awaited the audio device waking (slow with Bluetooth), so two quick starts (e.g. Space with the Play button focused = shortcut + button click) created two source pairs; the untracked one kept playing. Fix: starting always stops existing sources first, concurrent starts are ignored, pause/seek cancel a pending start, Space is left to a focused button (Studio and Library engines). (2) *Key change stuck on "Preparing"*: repeated clicks cancelled renders, but cancellation only took effect after a ~20 s chunk, and same-key renders shared a temp folder, so a cancelled render's cleanup deleted its replacement's files ("cannot find the file specified"). Fix: unique temp folder per render, cancel kills Rubber Band within 0.2 s, main waits for a cancelled render to stop and joins a render already producing the same key, clicks settle 0.7 s before rendering, stale temp folders cleaned. Regression tests: 2 engine tests + 2 smoke checks (source count never exceeds one pair; rapid key clicks settle on the last). Engine 30/30, smoke 55/55.
+  Verified: 5 engine tests (duration exact, pitch within 10 c including at chunk joins, no level dips at joins, cache, cancel, validation); smoke 53/53 (80 % plays 0.8× real time; key −2 targets A♯3 D4 F4 vs C4 E4 G4; report shows "80% speed, key −2").
+
 ## Decision log
 
 - 2026-11-28 — Screens merged: Analysis into Library; Analytics + History into Progress.
@@ -131,6 +136,8 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
 - 2026-11-29 — **The Studio will play the separated stems, not the original file.** Stems and pitch come from the same FFmpeg decode, so they are sample-aligned; MP3 decoders can disagree on encoder delay by ~25 ms.
 - 2026-11-29 — **Distribution changed (your decision):** from personal/portfolio to **free sharing with friends / public, as open source under GPL-3.0**. Consequences: Rubber Band (GPL) approved for speed/key; an open-source licences page is needed; non-NVIDIA PCs must work (CPU fallback, "Fast" default there); installer approach revisited in Phase 9; unsigned installer shows a SmartScreen warning (accepted for now).
 - 2026-11-29 — **Scoring made lenient (your decision, replaces "strict ±25 c fixed"):** real singing against a reference is never exact, so full pitch credit within ±40 c (green zone), partial credit fading to zero at ±120 c, generous timing tolerance. Details under Phase 5.
+- 2026-11-29 — **Speed/key via Rubber Band's official CLI, not the `pylibrb` binding:** the CLI is from the authors, signed, GPL v2+, and running it as a separate program keeps licensing simple. Rendered offline per combination and cached rather than real-time, for quality.
+- 2026-11-29 — **The Studio clock shows song time at any speed**, so timestamps (loops, phrases, "Loop it", reports) are the same whatever speed you practise at.
 - 2026-11-29 — **Scoring runs on the UI thread, not a Web Worker:** a full 6.5-minute song scores in ~100 ms, once per take.
 - 2026-11-29 — **Order:** Phase 5 (scoring and report) next, then speed (70–100 %) and key (±6 st) via Rubber Band as an early Phase 7 item.
 - 2026-11-29 — **Live pitch: YIN in an AudioWorklet at 16 kHz**, not the Python engine. Runs on the audio thread with no IPC hop, shares the playback clock, ~10 ms resolution; RMVPE (offline) stays the reference.

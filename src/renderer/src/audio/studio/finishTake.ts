@@ -20,6 +20,8 @@ export async function finishTake(engine: StudioEngine): Promise<FinishResult> {
     octaveFree: snap.octaveFree,
     toleranceCents: PITCH_TOLERANCE_CENTS,
     zeroCreditCents: PITCH_ZERO_CREDIT_CENTS,
+    speedPct: snap.speedPct,
+    semitones: snap.semitones,
   }
   const result = scoreTake(engine.ref, engine.user, engine.attempted, pitch.unreliable, { hopSec: engine.hopSec, ...settings })
   if (!result.ok) return { ok: false, reason: result.reason ?? 'Not enough singing to score yet.' }

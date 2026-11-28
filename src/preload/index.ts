@@ -52,6 +52,11 @@ const api: MuziApi = {
     take: (id) => ipcRenderer.invoke(Invoke.sessionsTake, id),
     remove: (id) => ipcRenderer.invoke(Invoke.sessionsRemove, id),
   },
+  variants: {
+    prepare: (songId, speedPct, semitones) => ipcRenderer.invoke(Invoke.variantPrepare, songId, speedPct, semitones),
+    cancel: () => ipcRenderer.invoke(Invoke.variantCancel),
+    onProgress: (cb) => subscribe(Events.variantProgress, cb),
+  },
   files: {
     // Since Electron 32, File.path is gone; webUtils is the supported way to
     // get the path of a dropped file. It only works for real dropped files.
