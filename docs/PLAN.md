@@ -66,7 +66,7 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 | 3. Analysis engine | Separation, RMVPE, tonic, confidence, caching, cancel, progress | ✅ Done — reviewed by you on real songs |
 | 4. Studio core | Mic capture, live pitch, calibration, Canvas graph, mix, loop | ✅ Done — reviewed by you singing |
 | 5. Scoring & Report | Scoring, report, difficult sections, feedback | ✅ Done — reviewed by you singing |
-| 6. Visual pass | Screen-by-screen 21st.dev integration with approval | ⏳ |
+| 6. Visual pass | Screen-by-screen 21st.dev integration with approval | 🔄 Shell done (approved); Home next, then Library, Studio chrome, Report, Progress, Settings |
 | 7. Practice extras | Slow-down, key change, recording & replay | ✅ Done (reviewed by you). Comparison/trends and count-in/metronome dropped by your decision |
 | 8. Validation | Profiling, varied songs, error handling | ⏳ |
 | 9. Packaging | Windows installer with Python runtime, models, FFmpeg | ⏳ |
@@ -127,6 +127,8 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
 - **2026-11-29** — Phase 7 (part 2): voice recording & replay. Opt-in "Record voice" toggle in the Studio, off by default and reset every visit, with a REC indicator. The pitch worklet forwards raw mic audio (only while recording) stamped with the audio clock; `VoiceRecorder` places it on the practice timeline with the same latency correction as the pitch line (16-bit mono, 24 kHz; re-sung sections overwrite). On "Finish & score" the voice is saved next to the take (WAV → Ogg/Opus by the engine, ~0.3 MB/min; WAV kept if compression fails), migration 5 `sessions.recording_json`, served via `muzi-media://song/<id>/session/<sid>/voice`. Report: "Listen back" (Just me / Me + music / Me + original, at the practised speed and key), click a phrase to replay from it, playhead on the graph. Settings › Privacy: recording count/size and "Delete all recordings" (scores kept). Deleting a take deletes its recording.
   Your review: "the recording is nowhere to be shown". Your takes had no recording (verified read-only): recording is opt-in and the toggle was easy to miss, and the report said nothing when a take wasn't recorded. Fixed: the report always has a "Listen back" section explaining why there's no recording (off / nothing captured / save failed), and the Studio shows a hint under the Record voice button. Also: analysis now retries once automatically after a transient CUDA error (seen once in testing). Smoke 64/64.
   Verified: 5 recorder unit tests, 4 session-store recording tests, engine Opus test; smoke 63/63 (6.4 s recorded → 28 KB Opus starting at the song start, real voice level, replay plays, consent resets per visit, delete-all keeps scores).
+
+- **2026-11-29** — Phase 6 (shell), approved by you: 21st.dev **Magnetic Dock** (Motiq / @rmahammad, MIT; tokens mapped to Muzi, current-screen dot, click-through hover zone, idle wave off, loop stops when settled) and **Aurora Background** (@pulkitxm, no licence stated — attribution kept; may be rewritten before public release; ¼-resolution canvas at 30 fps, paused in the Studio, hidden window and reduced motion respected, colours from Muzi's aurora tokens). Smoke 64/64. 21st.dev free tier: 2 component retrievals per day — Voice Orb (Caliper UI, @sarmaasis) pending for Home.
 
 ## Decision log
 

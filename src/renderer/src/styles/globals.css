@@ -163,6 +163,19 @@
   }
 }
 
+/* Magnetic Dock (21st.dev / Motiq) reads --motiq-* tokens: map them to Muzi's,
+   so it follows the theme automatically. */
+:root {
+  --motiq-accent: var(--primary);
+  --motiq-secondary-accent: var(--accent);
+  --motiq-success: var(--on-pitch);
+  --motiq-fg: var(--foreground);
+  --motiq-bg: var(--background);
+  --motiq-surface: var(--card);
+  --motiq-border: var(--border);
+  --motiq-on-tile: oklch(0.99 0 0);
+}
+
 /* Slim, theme-aware scrollbars */
 ::-webkit-scrollbar {
   width: 10px;

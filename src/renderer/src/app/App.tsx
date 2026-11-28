@@ -78,7 +78,7 @@ export function App(): React.JSX.Element {
       <AnimatePresence>
         {!inStudio && (
           <motion.div
-            className="pointer-events-none absolute inset-x-0 bottom-5 z-20 flex justify-center"
+            className="pointer-events-none absolute inset-x-0 bottom-1 z-20 flex justify-center"
             initial={{ y: 90, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 90, opacity: 0 }}
