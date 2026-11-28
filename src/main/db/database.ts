@@ -8,7 +8,10 @@ import { migrations } from './migrations'
  */
 export function openDatabase(dataDir: string, filename = 'muzi.db'): DatabaseSync {
   const db = new DatabaseSync(filename === ':memory:' ? ':memory:' : join(dataDir, filename))
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
+  // Rollback journal (not WAL): every commit lands in muzi.db itself, so there is
+  // no side file whose loss could drop recent changes. Muzi is single-process,
+  // so WAL's concurrent-reader benefit doesn't apply. FULL sync = durable commits.
+  db.exec('PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;')
   migrate(db)
   return db
 }

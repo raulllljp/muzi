@@ -76,6 +76,61 @@ export interface Song {
   importedAt: number
   lastPlayedAt: number | null
   analysisStatus: AnalysisStatus
+  analysisError: string | null
+}
+
+// ---------------------------------------------------------------------------
+// Analysis
+// ---------------------------------------------------------------------------
+
+export type SeparatorChoice = 'melband' | 'demucs'
+
+export interface TonicInfo {
+  pitchClass: number // 0 = C … 11 = B
+  name: string
+  offsetCents: number
+  confidence: number // 0..1
+}
+
+export interface AnalysisSummary {
+  separator: SeparatorChoice
+  separatorLabel: string
+  pitchModel: string
+  device: { device: string; name: string; vramGb: number | null }
+  durationSec: number
+  timings: { decodeSec: number; separationSec: number; pitchSec: number; totalSec: number }
+  stats: {
+    frames: number
+    voicedSec: number
+    voicedRatio: number
+    unreliableSec: number
+    rangeLowMidi: number | null
+    rangeHighMidi: number | null
+    meanConfidence: number | null
+  }
+  tonic: TonicInfo | null
+  unreliableRegions: number
+  createdAt: number
+}
+
+export interface AnalysisProgress {
+  songId: string
+  fraction: number
+  stage: string
+}
+
+/** Contents of a song's pitch.json (reference contour, served via mediaUrl(id, 'pitch')). */
+export interface PitchData {
+  version: number
+  hopSec: number
+  frameCount: number
+  /** MIDI note number with cents as fraction (60 = C4); null where nobody sings */
+  midi: (number | null)[]
+  confidence: number[]
+  /** [startSec, endSec] stretches where the reference is unreliable */
+  unreliable: [number, number][]
+  tonic: TonicInfo | null
+  stats: AnalysisSummary['stats']
 }
 
 export type ImportOutcome =
@@ -90,18 +145,21 @@ export interface ImportProgress {
   stage: 'checking' | 'copying' | 'reading tags' | 'done'
 }
 
-/** URL the renderer uses to load a song's audio or artwork (served by main, library files only). */
-export const mediaUrl = (songId: string, kind: 'audio' | 'cover'): string =>
-  `muzi-media://song/${songId}/${kind}`
+export type MediaKind = 'audio' | 'cover' | 'vocals' | 'instrumental' | 'pitch'
+
+/** URL the renderer uses to load a song's files (served by main, library files only). */
+export const mediaUrl = (songId: string, kind: MediaKind): string => `muzi-media://song/${songId}/${kind}`
 
 /** Settings persisted in SQLite, with their value types. */
 export interface SettingsMap {
   'appearance.theme': ThemeMode
+  'analysis.separator': SeparatorChoice
 }
 export type SettingKey = keyof SettingsMap
 
 export const SETTING_DEFAULTS: SettingsMap = {
   'appearance.theme': 'dark',
+  'analysis.separator': 'melband',
 }
 
 /** Request/response channels (renderer → main, via ipcRenderer.invoke). */
@@ -120,6 +178,9 @@ export const Invoke = {
   libraryImportPaths: 'library:import-paths',
   libraryRemove: 'library:remove',
   libraryMarkPlayed: 'library:mark-played',
+  analysisStart: 'analysis:start',
+  analysisCancel: 'analysis:cancel',
+  analysisGet: 'analysis:get',
 } as const
 
 /** Event channels (main → renderer, via webContents.send). */
@@ -129,6 +190,7 @@ export const Events = {
   themeResolved: 'theme:resolved',
   importProgress: 'library:import-progress',
   libraryChanged: 'library:changed',
+  analysisProgress: 'analysis:progress',
 } as const
 
 /** The API exposed to the renderer as `window.muzi`. */
@@ -165,6 +227,13 @@ export interface MuziApi {
     markPlayed(songId: string): Promise<void>
     onImportProgress(cb: (p: ImportProgress) => void): () => void
     onChanged(cb: () => void): () => void
+  }
+  analysis: {
+    /** Queues the song for analysis with the separator chosen in settings. */
+    start(songId: string): Promise<void>
+    cancel(songId: string): Promise<void>
+    get(songId: string): Promise<AnalysisSummary | null>
+    onProgress(cb: (p: AnalysisProgress) => void): () => void
   }
   files: {
     /** Absolute path of a File from a drag-and-drop event ('' if it has none). */

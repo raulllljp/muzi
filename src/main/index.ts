@@ -5,6 +5,7 @@ import { openDatabase, sqliteVersion } from './db/database'
 import { SettingsStore } from './db/settings'
 import { EngineClient } from './engine/engineClient'
 import { resolveEngineLaunch } from './engine/launch'
+import { AnalysisService } from './analysis/analysisService'
 import { registerIpc } from './ipc'
 import { Importer } from './library/importer'
 import { LibraryStore } from './library/libraryStore'
@@ -85,9 +86,20 @@ if (!app.requestSingleInstanceLock()) {
     const library = new LibraryStore(db)
     const importer = new Importer(library, libraryPaths)
     handleMediaProtocol(library, libraryPaths)
+    void importer.adoptOrphans().then((songs) => {
+      if (!songs.length) return
+      console.log(`[library] recovered ${songs.length} song(s) from library folders`)
+      mainWindow?.webContents.send(Events.libraryChanged, null)
+    })
+
+    const analysis = new AnalysisService(engine, library, libraryPaths, settings, {
+      onChanged: () => mainWindow?.webContents.send(Events.libraryChanged, null),
+      onProgress: (p) => mainWindow?.webContents.send(Events.analysisProgress, p),
+    })
+    analysis.recover()
 
     nativeTheme.themeSource = settings.get('appearance.theme')
-    registerIpc({ getWindow: () => mainWindow, settings, engine, library, importer, sqlite: sqliteVersion(db) })
+    registerIpc({ getWindow: () => mainWindow, settings, engine, library, importer, analysis, sqlite: sqliteVersion(db) })
 
     nativeTheme.on('updated', () => {
       const resolved = applyTheme(settings.get('appearance.theme'), mainWindow)

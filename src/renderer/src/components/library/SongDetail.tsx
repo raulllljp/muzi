@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Sparkles, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import type { Song } from '@shared/ipc'
 import { playback } from '@/audio/PlaybackEngine'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { libraryStore } from '@/state/libraryStore'
 import { formatBytes, formatDate } from '@/lib/format'
+import { AnalysisCard } from './AnalysisCard'
 import { Artwork } from './Artwork'
 import { Transport } from './Transport'
 import { Waveform } from './Waveform'
@@ -45,20 +46,7 @@ export function SongDetail({ song }: { song: Song }): React.JSX.Element {
         <Transport />
       </div>
 
-      <div className="bg-card/60 rounded-xl border p-4 backdrop-blur-md">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h3 className="text-sm font-semibold">Vocal analysis</h3>
-            <p className="text-muted-foreground mt-0.5 text-xs">
-              Separates the singer's voice and extracts their pitch so you can practise in the Studio.
-            </p>
-          </div>
-          <Button variant="primary" disabled title="Arrives in Phase 3">
-            <Sparkles /> Analyse
-          </Button>
-        </div>
-        <p className="text-accent mt-2 font-mono text-[10px] uppercase tracking-[0.14em]">Coming in Phase 3</p>
-      </div>
+      <AnalysisCard song={song} />
 
       <dl className="grid grid-cols-[100px_1fr] gap-y-1.5 px-1 text-xs">
         {details.map(([k, v]) => (

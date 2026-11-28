@@ -62,13 +62,29 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 | 0. Discovery | Interview, requirements, plan | ✅ Done |
 | 1. Foundation | Electron/Vite/React/TS/Tailwind/shadcn, secure IPC, design tokens, app shell + dock, Python engine skeleton, SQLite | ✅ Done (commit 0009512) |
 | 2. Import & playback | File picker, drag-and-drop, metadata, decoding, library, playback, waveform | ✅ Done — reviewed by you with real songs |
-| 3. Analysis engine | Separation, RMVPE, tonic, confidence, caching, cancel, progress | ⏳ |
+| 3. Analysis engine | Separation, RMVPE, tonic, confidence, caching, cancel, progress | ✅ Done — reviewed by you on real songs |
 | 4. Studio core | Mic capture, live pitch, calibration, Canvas graph, mix, loop | ⏳ |
 | 5. Scoring & Report | Scoring worker, report, difficult sections, feedback | ⏳ |
 | 6. Visual pass | Screen-by-screen 21st.dev integration with approval | ⏳ |
 | 7. Practice extras | Slow-down, key change, count-in, recording, comparison, trends | ⏳ |
 | 8. Validation | Profiling, varied songs, error handling | ⏳ |
 | 9. Packaging | Windows installer with Python runtime, models, FFmpeg | ⏳ |
+
+## Models and runtime (Phase 3)
+
+| Component | Version / file | Source | Size | Licence |
+|---|---|---|---|---|
+| PyTorch | 2.14.1+cu130 | download.pytorch.org | 1.9 GB | BSD |
+| Mel-RoFormer vocals (default "Quality") | `MelBandRoformer.ckpt` + `bs-roformer==0.3.10` | HF KimberleyJSN/melbandroformer | 871 MB | MIT |
+| Demucs htdemucs_ft, vocals model only ("Fast") | `04573f0d-f3cf25b2.th`, `demucs==4.1.0` | dl.fbaipublicfiles.com | 80 MB | MIT |
+| RMVPE pitch | `rmvpe.pt` (network re-implemented in `pitch/rmvpe.py`) | HF lj1995/VoiceConversionWebUI | 173 MB | MIT |
+| FFmpeg | `imageio-ffmpeg` | PyPI | 37 MB | BSD (FFmpeg LGPL/GPL) |
+
+Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of FLAC stems + ~0.5 MB pitch JSON in `library/<id>/analysis/`.
+
+**Measured on RTX 4050 (6.4-min songs):** Mel-RoFormer 59 s (6.5× real-time, 2.1 GB VRAM); Demucs 12 s (31×, 0.5 GB); RMVPE ~2 s.
+**Pitch accuracy (synthetic ground truth):** median error 0.6–4 cents incl. vibrato and glides; silence confidence 0.001.
+**Known limitation:** notes below E2 (82 Hz) get low confidence and are treated as unvoiced (below the range of virtually all lead vocals).
 
 ## Open decisions (deferred to their phase)
 
@@ -89,6 +105,10 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 
 - **2026-11-29** — Phase 2 built: songs table (migration 2); importer (extension + magic-byte check, size limit, SHA-256 duplicate detection, tags + artwork via music-metadata, copy into library, cleanup on failure); `muzi-media://` protocol serving library files only; native file picker and window-wide drag-and-drop; Web Audio playback engine (play/pause/seek/restart/volume, sample-accurate clock); canvas waveform with click/drag seek; Library screen (list, search, detail, import progress and results, remove with confirmation). ALAC M4A rejected with a clear message until FFmpeg arrives in Phase 3.
   Verified (Phase 2): typecheck clean; 18/18 Vitest (importer, sniffing, path safety, peaks); smoke test 24/24 in the real window (import, duplicate, non-audio rejected, waveform drawn, playback clock advances, protocol refuses other paths, removal). User review (2026-11-29): importing real songs, play/pause, ±5 s and restart confirmed working.
+- **2026-11-29** — Phase 3 built: engine analysis pipeline (FFmpeg decode → Mel-RoFormer or Demucs separation → RMVPE pitch → contour clean-up → tonic → FLAC stems + pitch.json + meta.json, atomic temp-dir swap); `analysis.run` task with progress and cancellation; GPU job lock; main-process AnalysisService queue (statuses none/queued/running/done/failed, crash recovery, cancel restores previous result); migration 3 (`song_analysis`, `analysis_error`); media protocol serves vocals/instrumental/pitch; Library analysis card (Quality/Fast model choice, live progress, cancel, stats, stem audition Original/Vocals/Instrumental, pitch overview with uncertainty shading and Western/Sargam labels).
+  Verified (Phase 3): 23/23 pytest (RMVPE accuracy on synthetic voices, full pipeline on a synthetic song: 6/6 notes within 2 c, tonic C, stems sum to original; cancel leaves no files; protocol deadlock regression); 21/21 Vitest; smoke test 32/32 incl. in-app analysis of a synthetic song (13 s, melody 59.99/64.01/67.01 vs 60/64/67). Benchmarked both separators on your two songs (stems in `benchmark/` for listening).
+  Bug found and fixed: engine deadlock on Windows when a worker thread loaded native libraries while the main thread had a blocking stdin read → non-blocking pipe polling (regression test added).
+  False alarm, corrected: I believed song records had been lost from the database. In fact Claude's own tools are redirected by Windows (MSIX app virtualization) to a private copy of `%APPDATA%` (`%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Muzi`), created by the first Phase 1 smoke test before it used a throwaway folder. Your real database was intact throughout (verified read-only from the terminal: both songs present, schema v3). The rollback journal and startup orphan recovery were kept as cheap defensive measures. **Lesson: inspect real user data only from the terminal tab, read-only.**
 
 ## Decision log
 
@@ -97,4 +117,7 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 - 2026-11-29 — **SQLite driver: Node's built-in `node:sqlite` instead of `better-sqlite3`.** No prebuilt better-sqlite3 binary exists for Electron 45 and compiling needs Visual Studio C++ tools. `node:sqlite` ships inside Electron (SQLite 3.54), needs no native build or packaging, and has a near-identical synchronous API. Trade-off: still marked experimental in Node 24.
 - 2026-11-29 — **Imported songs are copied into `%APPDATA%/Muzi/library/<id>/`.** The library survives the original being moved, and analysis caches key on the copy. Original files are never modified. ~5–10 MB per song.
 - 2026-11-29 — **Own canvas waveform instead of WaveSurfer.js.** WaveSurfer drives its own playback; Muzi needs a single Web Audio clock that the Studio will sync mic input and the pitch graph to. A ~150-line canvas waveform reads position from that clock directly.
+- 2026-11-29 — **Mel-RoFormer is the default separator, Demucs the "Fast" option.** On your songs Mel-RoFormer found 3–4 % more singing at equal pitch confidence; on a synthetic ground-truth song it recovered 6/6 notes vs Demucs 4/6 (Demucs also got the tonic wrong). 5× slower, but ~1 min per song, once.
+- 2026-11-29 — **SQLite rollback journal + FULL sync instead of WAL.** Every commit lands in `muzi.db` itself; Muzi is single-process so WAL brings no benefit. (Prompted by a suspected data loss that turned out to be a false alarm; see progress log.)
+- 2026-11-29 — **The Studio will play the separated stems, not the original file.** Stems and pitch come from the same FFmpeg decode, so they are sample-aligned; MP3 decoders can disagree on encoder delay by ~25 ms.
 - 2026-11-29 — **Playback via Web Audio `AudioBuffer`, not `<audio>`.** Whole song decoded in memory for instant seeking and sample-accurate timing (needed in Phase 4).

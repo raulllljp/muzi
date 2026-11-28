@@ -10,6 +10,7 @@ import {
   type TaskResult,
   type ThemeMode,
 } from '@shared/ipc'
+import type { AnalysisService } from './analysis/analysisService'
 import type { Importer } from './library/importer'
 import type { LibraryStore } from './library/libraryStore'
 import { isSongId } from './library/paths'
@@ -25,6 +26,7 @@ interface Deps {
   engine: EngineClient
   library: LibraryStore
   importer: Importer
+  analysis: AnalysisService
   sqlite: string
 }
 
@@ -43,7 +45,7 @@ function isThemeMode(v: unknown): v is ThemeMode {
   return v === 'dark' || v === 'light' || v === 'system'
 }
 
-export function registerIpc({ getWindow, settings, engine, library, importer, sqlite }: Deps): void {
+export function registerIpc({ getWindow, settings, engine, library, importer, analysis, sqlite }: Deps): void {
   const send = (channel: string, payload: unknown): void => {
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
@@ -136,6 +138,7 @@ export function registerIpc({ getWindow, settings, engine, library, importer, sq
 
   handle(Invoke.libraryRemove, async (_e, songId: unknown) => {
     if (!isSongId(songId)) throw new Error('Invalid song id')
+    await analysis.cancel(songId)
     await importer.remove(songId)
     send(Events.libraryChanged, null)
   })
@@ -143,5 +146,21 @@ export function registerIpc({ getWindow, settings, engine, library, importer, sq
   handle(Invoke.libraryMarkPlayed, (_e, songId: unknown) => {
     if (!isSongId(songId)) throw new Error('Invalid song id')
     library.markPlayed(songId)
+  })
+
+  // -- Analysis ----------------------------------------------------------------
+  handle(Invoke.analysisStart, (_e, songId: unknown) => {
+    if (!isSongId(songId)) throw new Error('Invalid song id')
+    analysis.start(songId)
+  })
+
+  handle(Invoke.analysisCancel, (_e, songId: unknown) => {
+    if (!isSongId(songId)) throw new Error('Invalid song id')
+    return analysis.cancel(songId)
+  })
+
+  handle(Invoke.analysisGet, (_e, songId: unknown) => {
+    if (!isSongId(songId)) throw new Error('Invalid song id')
+    return analysis.get(songId)
   })
 }

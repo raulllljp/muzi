@@ -90,6 +90,42 @@ describe('Importer', () => {
   })
 })
 
+describe('Importer.adoptOrphans (recovery after database loss)', () => {
+  it('re-registers library folders in place with the same id, and is idempotent', async () => {
+    const src = join(tmp, 'Lost Song.wav')
+    writeSineWav(src, { seconds: 4 })
+    const [o] = await importer.importMany([src])
+    if (o?.status !== 'imported') throw new Error('import failed')
+
+    // Simulate the database losing its records: fresh DB, same library folder
+    const freshStore = new LibraryStore(openDatabase('', ':memory:'))
+    const recoverer = new Importer(freshStore, paths)
+    const recovered = await recoverer.adoptOrphans()
+    expect(recovered).toHaveLength(1)
+    expect(recovered[0]).toMatchObject({ id: o.song.id, format: 'wav' })
+    expect(recovered[0]!.durationSec).toBeCloseTo(4, 2)
+    expect(readdirSync(paths.root)).toHaveLength(1) // nothing copied
+
+    expect(await recoverer.adoptOrphans()).toHaveLength(0)
+  })
+
+  it('ignores folders without audio and non-library names', async () => {
+    const { mkdirSync } = await import('node:fs')
+    mkdirSync(join(paths.root, 'not-a-uuid'), { recursive: true })
+    mkdirSync(join(paths.root, '123e4567-e89b-42d3-a456-426614174000'), { recursive: true })
+    expect(await importer.adoptOrphans()).toHaveLength(0)
+  })
+})
+
+describe('database durability', () => {
+  it('uses the rollback journal so commits land in the main file', () => {
+    const db = openDatabase(tmp)
+    const { journal_mode } = db.prepare('PRAGMA journal_mode').get() as { journal_mode: string }
+    expect(journal_mode).toBe('delete')
+    db.close()
+  })
+})
+
 describe('sniffMatches', () => {
   const b = (s: string, pad = 16): Buffer => Buffer.concat([Buffer.from(s, 'latin1'), Buffer.alloc(pad)])
   it('accepts real signatures', () => {

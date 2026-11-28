@@ -37,3 +37,16 @@ def register(server: Server) -> None:
             ctx.sleep(seconds / steps)
         ctx.progress(1.0, "done", force=True)
         return {"steps": steps}
+
+    @server.method("engine.device")
+    def engine_device() -> dict:
+        """GPU/CPU details. Separate from engine.info because importing torch takes seconds."""
+        from .device import device_info
+
+        return device_info()
+
+    @server.method("analysis.run", task=True)
+    def analysis_run(ctx: TaskContext, inputPath: str, outputDir: str, separator: str = "melband") -> dict:  # noqa: N803
+        from .analysis import run_analysis
+
+        return run_analysis(ctx, inputPath, outputDir, separator)

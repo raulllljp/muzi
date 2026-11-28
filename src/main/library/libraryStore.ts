@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { AnalysisStatus, AudioFormat, Song } from '@shared/ipc'
+import type { AnalysisStatus, AnalysisSummary, AudioFormat, Song } from '@shared/ipc'
 
 interface SongRow {
   id: string
@@ -19,6 +19,7 @@ interface SongRow {
   imported_at: number
   last_played_at: number | null
   analysis_status: string
+  analysis_error: string | null
 }
 
 export interface NewSong {
@@ -56,6 +57,7 @@ function toSong(r: SongRow): Song {
     importedAt: r.imported_at,
     lastPlayedAt: r.last_played_at,
     analysisStatus: r.analysis_status as AnalysisStatus,
+    analysisError: r.analysis_error,
   }
 }
 
@@ -106,5 +108,47 @@ export class LibraryStore {
 
   markPlayed(id: string, at = Date.now()): void {
     this.db.prepare('UPDATE songs SET last_played_at = ? WHERE id = ?').run(at, id)
+  }
+
+  // -- analysis ---------------------------------------------------------------
+
+  setAnalysisStatus(id: string, status: AnalysisStatus, error: string | null = null): void {
+    this.db.prepare('UPDATE songs SET analysis_status = ?, analysis_error = ? WHERE id = ?').run(status, error, id)
+  }
+
+  saveAnalysis(id: string, summary: AnalysisSummary, pipelineVersion: number): void {
+    this.db.exec('BEGIN')
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO song_analysis (song_id, separator, pipeline_version, summary_json, created_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(song_id) DO UPDATE SET separator = excluded.separator,
+             pipeline_version = excluded.pipeline_version, summary_json = excluded.summary_json,
+             created_at = excluded.created_at`,
+        )
+        .run(id, summary.separator, pipelineVersion, JSON.stringify(summary), summary.createdAt)
+      this.setAnalysisStatus(id, 'done')
+      this.db.exec('COMMIT')
+    } catch (err) {
+      this.db.exec('ROLLBACK')
+      throw err
+    }
+  }
+
+  getAnalysis(id: string): AnalysisSummary | null {
+    const row = this.db.prepare('SELECT summary_json FROM song_analysis WHERE song_id = ?').get(id) as
+      | { summary_json: string }
+      | undefined
+    return row ? (JSON.parse(row.summary_json) as AnalysisSummary) : null
+  }
+
+  /** After a crash or restart, nothing can still be queued or running. */
+  resetInterruptedAnalyses(): number {
+    return Number(
+      this.db
+        .prepare(`UPDATE songs SET analysis_status = 'none', analysis_error = NULL WHERE analysis_status IN ('queued', 'running')`)
+        .run().changes,
+    )
   }
 }

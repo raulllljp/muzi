@@ -103,6 +103,16 @@ def test_cancel_is_fast(engine: EngineProc) -> None:
     assert time.monotonic() - t0 < 1.0
 
 
+def test_native_imports_in_worker_do_not_deadlock(engine: EngineProc) -> None:
+    """Regression: on Windows, loading native DLLs (NumPy, PyTorch/CUDA) in a worker
+    thread deadlocked against a blocking stdin read in the main thread."""
+    resp, _ = engine.response(engine.send("engine.device"), timeout=90)
+    assert resp["result"]["device"] in ("cuda", "cpu")
+    # and the engine still answers afterwards
+    resp, _ = engine.response(engine.send("engine.ping"))
+    assert resp["result"] == "pong"
+
+
 def test_clean_exit_on_stdin_close(engine: EngineProc) -> None:
     engine.response(engine.send("engine.ping"))
     assert engine.close() == 0

@@ -1,0 +1,208 @@
+import { useEffect, useState } from 'react'
+import { motion } from 'motion/react'
+import { AlertTriangle, Gauge, RotateCw, Sparkles, X, Zap } from 'lucide-react'
+import type { SeparatorChoice, Song } from '@shared/ipc'
+import { playback, type PlaybackTrack } from '@/audio/PlaybackEngine'
+import { Button } from '@/components/ui/button'
+import { useAnalysisProgress, useAnalysisSummary, usePitchData } from '@/hooks/useAnalysis'
+import { usePlayback } from '@/hooks/usePlayback'
+import { midiToName } from '@/lib/notes'
+import { cn } from '@/lib/utils'
+import { PitchOverview } from './PitchOverview'
+
+function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+}: {
+  value: T
+  options: { value: T; label: string; title?: string }[]
+  onChange: (v: T) => void
+  label: string
+}): React.JSX.Element {
+  return (
+    <div role="radiogroup" aria-label={label} className="bg-muted inline-flex rounded-lg p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          title={o.title}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            'h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors',
+            value === o.value ? 'bg-card text-foreground shadow-sm ring-1 ring-border' : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }): React.JSX.Element {
+  return (
+    <div className="bg-muted/50 rounded-lg px-3 py-2" title={hint}>
+      <div className="text-muted-foreground text-[10px] uppercase tracking-[0.12em]">{label}</div>
+      <div className="mt-0.5 text-sm font-semibold">{value}</div>
+    </div>
+  )
+}
+
+export function AnalysisCard({ song }: { song: Song }): React.JSX.Element {
+  const status = song.analysisStatus
+  const progress = useAnalysisProgress(song.id)
+  const summary = useAnalysisSummary(song.id, status)
+  const pitch = usePitchData(song.id, status === 'done', summary?.createdAt)
+  const { songId: loadedId, track } = usePlayback()
+  const [separator, setSeparator] = useState<SeparatorChoice>('melband')
+  const [notation, setNotation] = useState<'western' | 'sargam'>('western')
+
+  useEffect(() => void window.muzi.settings.get('analysis.separator').then(setSeparator), [])
+  const chooseSeparator = (s: SeparatorChoice): void => {
+    setSeparator(s)
+    void window.muzi.settings.set('analysis.separator', s)
+  }
+
+  // Leave stem playback if the analysis goes away (e.g. re-analysing)
+  useEffect(() => {
+    if (status !== 'done' && loadedId === song.id && track !== 'original') void playback.load(song.id, 'original')
+  }, [status, loadedId, song.id, track])
+
+  const start = (): void => void window.muzi.analysis.start(song.id)
+  const cancel = (): void => void window.muzi.analysis.cancel(song.id)
+  const busy = status === 'queued' || status === 'running'
+  const pct = Math.round((progress?.fraction ?? 0) * 100)
+
+  return (
+    <div className="bg-card/60 rounded-xl border p-4 backdrop-blur-md">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h3 className="text-sm font-semibold">Vocal analysis</h3>
+          <p className="text-muted-foreground mt-0.5 text-xs">
+            Separates the singer's voice and extracts their pitch line for the Studio. Runs on your computer.
+          </p>
+        </div>
+        {busy ? (
+          <Button onClick={cancel}>
+            <X /> Cancel
+          </Button>
+        ) : status === 'done' ? (
+          <Button variant="ghost" onClick={start} title="Run the analysis again with the selected model">
+            <RotateCw /> Re-analyse
+          </Button>
+        ) : (
+          <Button variant="primary" onClick={start}>
+            <Sparkles /> {status === 'failed' ? 'Try again' : 'Analyse'}
+          </Button>
+        )}
+      </div>
+
+      {!busy && (
+        <div className="mt-3 flex items-center gap-2 text-xs">
+          <span className="text-muted-foreground">Separation model</span>
+          <Segmented
+            label="Separation model"
+            value={separator}
+            onChange={chooseSeparator}
+            options={[
+              { value: 'melband', label: 'Quality', title: 'Mel-RoFormer: cleanest vocals, ~1 min per song on your GPU' },
+              { value: 'demucs', label: 'Fast', title: 'Demucs: ~5× faster, can miss notes that blend with instruments' },
+            ]}
+          />
+        </div>
+      )}
+
+      {busy && (
+        <div className="mt-4 space-y-1.5" role="status" aria-live="polite">
+          <div className="flex justify-between text-xs">
+            <span>{status === 'queued' ? 'Waiting for another song to finish…' : (progress?.stage ?? 'Starting…')}</span>
+            {status === 'running' && <span className="text-muted-foreground font-mono">{pct}%</span>}
+          </div>
+          <div className="bg-muted h-1.5 overflow-hidden rounded-full">
+            <motion.div
+              className="h-full rounded-full bg-[linear-gradient(90deg,var(--primary),var(--accent))]"
+              animate={{ width: `${status === 'queued' ? 0 : pct}%` }}
+              transition={{ ease: 'easeOut', duration: 0.25 }}
+            />
+          </div>
+          <p className="text-muted-foreground text-[11px]">The first analysis after starting Muzi also loads the AI models (a few seconds).</p>
+        </div>
+      )}
+
+      {status === 'failed' && (
+        <p className="text-destructive mt-3 flex items-start gap-1.5 text-xs">
+          <AlertTriangle className="mt-px size-3.5 shrink-0" /> {song.analysisError ?? 'Analysis failed.'}
+        </p>
+      )}
+
+      {status === 'done' && summary && (
+        <div className="mt-4 space-y-3">
+          <div className="grid grid-cols-4 gap-2">
+            <Stat
+              label="Home note (Sa)"
+              value={summary.tonic ? `${summary.tonic.name}${summary.tonic.confidence < 0.3 ? ' ?' : ''}` : '—'}
+              hint={summary.tonic ? `Estimated from the melody. Confidence ${Math.round(summary.tonic.confidence * 100)}%.` : 'Not enough singing to estimate'}
+            />
+            <Stat
+              label="Vocal range"
+              value={summary.stats.rangeLowMidi != null && summary.stats.rangeHighMidi != null ? `${midiToName(summary.stats.rangeLowMidi)}–${midiToName(summary.stats.rangeHighMidi)}` : '—'}
+              hint="2nd to 98th percentile of the singer's pitch"
+            />
+            <Stat label="Singing found" value={`${Math.round(summary.stats.voicedRatio * 100)}%`} hint={`${Math.round(summary.stats.voicedSec)} s of the song has a sung melody`} />
+            <Stat
+              label="Uncertain"
+              value={`${Math.round(summary.stats.unreliableSec)} s`}
+              hint="Time where the voice is audible but the pitch couldn't be determined reliably (shaded in the graph). It won't count against you."
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <Segmented<PlaybackTrack>
+              label="Listen to"
+              value={loadedId === song.id ? track : 'original'}
+              onChange={(t) => void playback.load(song.id, t)}
+              options={[
+                { value: 'original', label: 'Original' },
+                { value: 'vocals', label: 'Vocals only' },
+                { value: 'instrumental', label: 'Instrumental' },
+              ]}
+            />
+            <Segmented
+              label="Note names"
+              value={notation}
+              onChange={setNotation}
+              options={[
+                { value: 'western', label: 'C D E' },
+                { value: 'sargam', label: 'Sa Re Ga', title: summary.tonic ? `Relative to Sa = ${summary.tonic.name}` : undefined },
+              ]}
+            />
+          </div>
+
+          {pitch ? (
+            <div className="bg-background/40 rounded-lg border p-2">
+              <PitchOverview songId={song.id} data={pitch} notation={notation} />
+            </div>
+          ) : (
+            <div className="text-muted-foreground h-44 text-center text-xs leading-[11rem]">Loading pitch line…</div>
+          )}
+
+          <p className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+            <span className="flex items-center gap-1">
+              {summary.separator === 'melband' ? <Gauge className="size-3" /> : <Zap className="size-3" />} {summary.separatorLabel} + {summary.pitchModel}
+            </span>
+            <span>
+              {summary.timings.totalSec.toFixed(0)} s on {summary.device.name}
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="bg-sharp/30 inline-block size-2.5 rounded-sm" /> uncertain pitch
+            </span>
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}

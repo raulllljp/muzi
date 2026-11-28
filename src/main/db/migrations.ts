@@ -47,4 +47,18 @@ export const migrations: Migration[] = [
       CREATE INDEX songs_imported_at ON songs (imported_at DESC);
     `,
   },
+  {
+    version: 3,
+    name: 'song analysis',
+    sql: `
+      ALTER TABLE songs ADD COLUMN analysis_error TEXT;
+      CREATE TABLE song_analysis (
+        song_id          TEXT PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
+        separator        TEXT NOT NULL,
+        pipeline_version INTEGER NOT NULL,
+        summary_json     TEXT NOT NULL,       -- AnalysisSummary from the engine
+        created_at       INTEGER NOT NULL
+      );
+    `,
+  },
 ]

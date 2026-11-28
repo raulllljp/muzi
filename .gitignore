@@ -23,3 +23,6 @@ engine/models/
 .env
 .env.*
 .claude/settings.local.json
+
+# Local listening comparisons (contain song audio)
+benchmark/

@@ -2,7 +2,7 @@ import { app, type BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { EngineClient } from './engine/engineClient'
-import { writeSineWav } from '../../tests/helpers/wav'
+import { writeMelodyWav, writeSineWav } from '../../tests/helpers/wav'
 
 /**
  * Development-only end-to-end smoke test. Enabled with MUZI_SMOKE_TEST=<output dir>.
@@ -129,6 +129,58 @@ export async function runSmokeTest(win: BrowserWindow, engine: EngineClient, out
     if (song) await js(`window.muzi.library.remove(${JSON.stringify(song.id)})`)
     const left = await js<unknown[]>(`window.muzi.library.list()`)
     check('library: song removed', left.length === 0)
+
+    // ---- Phase 3: analysis --------------------------------------------------
+    const melodyPath = join(outDir, 'Smoke Melody.wav')
+    writeMelodyWav(melodyPath)
+    const imp = await js<{ status: string; song?: { id: string } }[]>(`window.muzi.library.importPaths([${JSON.stringify(melodyPath)}])`)
+    const mid = imp[0]?.song?.id
+    check('analysis: test song imported', !!mid)
+    if (mid) {
+      const idJs = JSON.stringify(mid)
+      const statusOf = (): Promise<string> =>
+        js<string>(`window.muzi.library.list().then(l => l.find(s => s.id === ${idJs})?.analysisStatus ?? 'missing')`)
+      await wait(600)
+      await js(`window.muzi.analysis.start(${idJs})`)
+      let st = await statusOf()
+      const t0 = Date.now()
+      while ((st === 'queued' || st === 'running') && Date.now() - t0 < 180_000) {
+        await wait(1000)
+        st = await statusOf()
+      }
+      const err = await js<string | null>(`window.muzi.library.list().then(l => l.find(s => s.id === ${idJs})?.analysisError ?? null)`)
+      check('analysis: completes', st === 'done', `${st} in ${((Date.now() - t0) / 1000).toFixed(0)} s${err ? ` (${err})` : ''}`)
+
+      const summary = await js<{ tonic?: { name: string }; stats?: { voicedRatio: number } } | null>(`window.muzi.analysis.get(${idJs})`)
+      check('analysis: tonic is C', summary?.tonic?.name === 'C', JSON.stringify(summary?.tonic))
+      const kinds = await js<number[]>(`Promise.all(['vocals','instrumental','pitch'].map(k => fetch('muzi-media://song/${mid}/' + k).then(r => r.status, () => -1)))`)
+      check('analysis: stems + pitch served', kinds.every((s) => s === 200), JSON.stringify(kinds))
+      const notes = await js<number[]>(`fetch('muzi-media://song/${mid}/pitch').then(r => r.json()).then(p => {
+        const out = []; [0.5, 2.25, 4.0].forEach(a => { const v = p.midi.slice(Math.round((a + 0.3) / p.hopSec), Math.round((a + 1.2) / p.hopSec)).filter(x => x != null).sort((x, y) => x - y); out.push(v[v.length >> 1]) }); return out })`)
+      check('analysis: melody C4 E4 G4 recovered', notes.length === 3 && [60, 64, 67].every((m, i) => Math.abs((notes[i] ?? 0) - m) < 0.1), JSON.stringify(notes))
+
+      await press('2')
+      await wait(1500)
+      await shot('analysis-done')
+      const pitchDrawn = await js<boolean>(`!!document.querySelector('canvas[aria-label="Reference pitch overview"]')`)
+      check('analysis: pitch overview shown', pitchDrawn)
+      await js(`[...document.querySelectorAll('[role=radio]')].find(b => b.textContent === 'Vocals only')?.click()`)
+      await wait(1500)
+      const vocalsReady = await js<boolean>(`[...document.querySelectorAll('[role=radio]')].find(b => b.textContent === 'Vocals only')?.getAttribute('aria-checked') === 'true' && !!document.querySelector('button[aria-label="Play"]:not([disabled])')`)
+      check('playback: vocals stem loads', vocalsReady)
+
+      // Cancel a re-analysis: status returns to done, old results kept
+      await js(`window.muzi.analysis.start(${idJs})`)
+      await wait(2500)
+      await js(`window.muzi.analysis.cancel(${idJs})`)
+      let after = await statusOf()
+      for (let i = 0; i < 20 && after !== 'done'; i++) {
+        await wait(500)
+        after = await statusOf()
+      }
+      const stillServed = await js<number>(`fetch('muzi-media://song/${mid}/pitch').then(r => r.status, () => -1)`)
+      check('analysis: cancel keeps previous result', after === 'done' && stillServed === 200, `${after}, pitch ${stillServed}`)
+    }
   } catch (err) {
     check('smoke test crashed', false, String(err))
   }

@@ -5,6 +5,7 @@ import { SETTING_DEFAULTS, type SettingKey, type SettingsMap } from '@shared/ipc
 const validators: { [K in SettingKey]: (v: unknown) => v is SettingsMap[K] } = {
   'appearance.theme': (v): v is SettingsMap['appearance.theme'] =>
     v === 'dark' || v === 'light' || v === 'system',
+  'analysis.separator': (v): v is SettingsMap['analysis.separator'] => v === 'melband' || v === 'demucs',
 }
 
 export function isSettingKey(key: unknown): key is SettingKey {

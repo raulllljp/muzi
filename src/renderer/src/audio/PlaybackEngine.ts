@@ -1,9 +1,14 @@
 import { mediaUrl } from '@shared/ipc'
 
 export type PlaybackStatus = 'idle' | 'loading' | 'ready' | 'playing' | 'error'
+/** Which audio to play: the imported file, or a stem from analysis. */
+export type PlaybackTrack = 'original' | 'vocals' | 'instrumental'
+
+const TRACK_MEDIA = { original: 'audio', vocals: 'vocals', instrumental: 'instrumental' } as const
 
 export interface PlaybackSnapshot {
   songId: string | null
+  track: PlaybackTrack
   status: PlaybackStatus
   durationSec: number
   volume: number
@@ -36,7 +41,7 @@ export class PlaybackEngine {
   private offset = 0
   private loadToken = 0
   private listeners = new Set<() => void>()
-  private snapshot: PlaybackSnapshot = { songId: null, status: 'idle', durationSec: 0, volume: 0.9, error: null }
+  private snapshot: PlaybackSnapshot = { songId: null, track: 'original', status: 'idle', durationSec: 0, volume: 0.9, error: null }
 
   // -- store interface --------------------------------------------------------
   subscribe = (fn: () => void): (() => void) => {
@@ -65,22 +70,31 @@ export class PlaybackEngine {
     return this.buffer
   }
 
-  /** Loads (fetches + decodes) a song. Superseded loads are discarded. */
-  async load(songId: string): Promise<void> {
-    if (this.snapshot.songId === songId && this.buffer) return
+  /**
+   * Loads (fetches + decodes) a song's track. Switching track on the same song
+   * keeps the position and resumes if it was playing. Superseded loads are discarded.
+   */
+  async load(songId: string, track: PlaybackTrack = 'original'): Promise<void> {
+    const same = this.snapshot.songId === songId
+    if (same && this.snapshot.track === track && this.buffer) return
+    const resumeAt = same ? this.getPosition() : 0
+    const wasPlaying = same && this.snapshot.status === 'playing'
     const token = ++this.loadToken
     this.stopSource()
     this.buffer = null
-    this.offset = 0
-    this.update({ songId, status: 'loading', durationSec: 0, error: null })
+    this.offset = resumeAt
+    this.update({ songId, track, status: 'loading', durationSec: same ? this.snapshot.durationSec : 0, error: null })
     try {
-      const res = await fetch(mediaUrl(songId, 'audio'))
+      const res = await fetch(mediaUrl(songId, TRACK_MEDIA[track]))
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.arrayBuffer()
       const buffer = await this.context().decodeAudioData(data)
       if (token !== this.loadToken) return
       this.buffer = buffer
+      this.offset = Math.min(resumeAt, buffer.duration)
       this.update({ status: 'ready', durationSec: buffer.duration })
+      this.notifyPositionJump()
+      if (wasPlaying) void this.play()
     } catch (err) {
       if (token !== this.loadToken) return
       console.error('Playback load failed', err)
@@ -144,7 +158,7 @@ export class PlaybackEngine {
     this.stopSource()
     this.buffer = null
     this.offset = 0
-    this.update({ songId: null, status: 'idle', durationSec: 0, error: null })
+    this.update({ songId: null, track: 'original', status: 'idle', durationSec: 0, error: null })
   }
 
   // -- internals ----------------------------------------------------------------

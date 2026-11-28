@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Any, Callable, TextIO
+from typing import Any, Callable, Iterator, TextIO
 
 from .tasks import Cancelled, TaskContext, TaskRegistry
 
@@ -138,11 +140,55 @@ class Server:
 
     # -- main loop ----------------------------------------------------------
     def serve(self, inp: TextIO) -> None:
-        for line in inp:
+        for line in iter_lines(inp):
             self.handle_line(line)
         log.info("stdin closed; shutting down")
         self.tasks.cancel_all()
         self._pool.shutdown(wait=True, cancel_futures=True)
+
+
+def iter_lines(inp: TextIO) -> Iterator[str]:
+    """Yield lines from stdin without ever leaving a blocking read pending (Windows pipes).
+
+    On Windows, while one thread has a synchronous ReadFile pending on a pipe,
+    GetFileType() on that same handle blocks. The C runtime calls GetFileType on
+    the standard handles whenever a native library (NumPy, PyTorch's CUDA DLLs,
+    ...) is loaded, so a worker thread importing one would deadlock against
+    the reader. We therefore poll with PeekNamedPipe and read only bytes that
+    are already available, so a ReadFile never blocks.
+    """
+    if os.name != "nt":
+        yield from inp
+        return
+    import _winapi
+    import msvcrt
+
+    try:
+        handle = msvcrt.get_osfhandle(inp.fileno())
+        _winapi.PeekNamedPipe(handle, 0)
+    except OSError:  # not a pipe (e.g. an interactive console)
+        yield from inp
+        return
+
+    buf = b""
+    idle = 0.002
+    while True:
+        try:
+            available = _winapi.PeekNamedPipe(handle, 0)[0]
+        except BrokenPipeError:
+            break  # writer closed: the app is shutting us down
+        if not available:
+            time.sleep(idle)
+            idle = min(idle * 2, 0.01)  # back off to 10 ms when quiet
+            continue
+        idle = 0.002
+        data, _ = _winapi.ReadFile(handle, available)
+        buf += data
+        *lines, buf = buf.split(b"\n")
+        for raw in lines:
+            yield raw.decode("utf-8", "replace")
+    if buf.strip():
+        yield buf.decode("utf-8", "replace")
 
 
 def protocol_stdout() -> TextIO:

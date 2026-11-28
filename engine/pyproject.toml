@@ -3,12 +3,34 @@ name = "muzi-engine"
 version = "0.1.0"
 description = "Muzi's local audio analysis engine (vocal separation, pitch extraction)."
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "torch==2.14.1",          # CUDA 13.0 build from the PyTorch index (see sources below)
+    "numpy>=2.1",
+    "scipy>=1.14",
+    "soundfile>=0.13",        # read/write WAV + FLAC
+    "imageio-ffmpeg>=0.6",    # bundled FFmpeg binary for decoding any input format
+    "demucs==4.1.0",          # separation option B (Meta, MIT)
+    # Mel-RoFormer architecture (lucidrains, MIT); separation option A.
+    # Pinned: 0.3.10 is the version whose parameter layout matches the published
+    # vocal checkpoint exactly (verified: 684/684 keys); 0.4+ changed the layout.
+    "bs-roformer==0.3.10",
+    "librosa>=0.10",          # mel filter bank used by Mel-RoFormer; pYIN fallback
+]
 
 [dependency-groups]
 dev = ["pytest>=8"]
 
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
+
 [tool.uv]
+# Muzi targets Windows; don't try to resolve for other platforms.
+environments = ["sys_platform == 'win32'"]
 # Use a uv-managed CPython so the engine never depends on whatever Python is on PATH.
 python-preference = "only-managed"
 package = false

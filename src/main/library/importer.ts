@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { copyFile, mkdir, open, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, open, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, isAbsolute } from 'node:path'
 import { parseFile, selectCover } from 'music-metadata'
 import {
@@ -9,9 +9,10 @@ import {
   type AudioFormat,
   type ImportOutcome,
   type ImportProgress,
+  type Song,
 } from '@shared/ipc'
 import type { LibraryStore } from './libraryStore'
-import type { LibraryPaths } from './paths'
+import { isSongId, type LibraryPaths } from './paths'
 
 export class ImportError extends Error {}
 
@@ -164,6 +165,65 @@ export class Importer {
       await rm(dir, { recursive: true, force: true })
       throw err
     }
+  }
+
+  /**
+   * Re-registers song folders that have an audio file but no database record
+   * (e.g. after a database loss). Works in place: re-reads tags and artwork,
+   * copies nothing, deletes nothing. Returns the recovered songs.
+   */
+  async adoptOrphans(): Promise<Song[]> {
+    const known = new Set(this.store.list().map((s) => s.id))
+    const entries = await readdir(this.paths.root, { withFileTypes: true }).catch(() => [])
+    const recovered: Song[] = []
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !isSongId(entry.name) || known.has(entry.name)) continue
+      const id = entry.name
+      try {
+        const files = await readdir(this.paths.songDir(id))
+        const source = files.find((f) => /^source\.(mp3|wav|flac|m4a)$/.test(f))
+        if (!source) continue
+        const path = this.paths.songFile(id, source)
+        const format = extname(source).slice(1) as AudioFormat
+        const info = await stat(path)
+        const sha256 = await sha256File(path)
+        if (this.store.findByHash(sha256)) continue // same audio already registered elsewhere
+        const meta = await parseFile(path, { duration: true })
+        const durationSec = meta.format.duration ?? 0
+        if (!(durationSec > 1)) continue
+
+        let artworkFile: string | null = files.find((f) => /^cover\.(jpg|png|webp)$/.test(f)) ?? null
+        const cover = selectCover(meta.common.picture)
+        const coverExt = cover ? COVER_EXT[cover.format.toLowerCase()] : undefined
+        if (!artworkFile && cover && coverExt && cover.data.length < 10 * 1024 * 1024) {
+          artworkFile = `cover.${coverExt}`
+          await writeFile(this.paths.songFile(id, artworkFile), cover.data)
+        }
+        const title = cleanTag(meta.common.title) ?? 'Recovered song'
+        recovered.push(
+          this.store.insert({
+            id,
+            title,
+            artist: cleanTag(meta.common.artist ?? meta.common.albumArtist),
+            album: cleanTag(meta.common.album),
+            durationSec,
+            format,
+            codec: cleanTag(meta.format.codec),
+            sampleRate: meta.format.sampleRate ?? null,
+            channels: meta.format.numberOfChannels ?? null,
+            fileSize: info.size,
+            sha256,
+            originalName: `${title}.${format}`,
+            sourcePath: '(recovered from library folder)',
+            artworkFile,
+            importedAt: info.mtimeMs,
+          }),
+        )
+      } catch (err) {
+        console.warn(`[library] could not recover folder ${id}:`, err)
+      }
+    }
+    return recovered
   }
 
   /** Removes the song record and Muzi's copy. The user's original file is untouched. */
