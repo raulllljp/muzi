@@ -66,7 +66,7 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 | 3. Analysis engine | Separation, RMVPE, tonic, confidence, caching, cancel, progress | ✅ Done — reviewed by you on real songs |
 | 4. Studio core | Mic capture, live pitch, calibration, Canvas graph, mix, loop | ✅ Done — reviewed by you singing |
 | 5. Scoring & Report | Scoring, report, difficult sections, feedback | ✅ Done — reviewed by you singing |
-| 6. Visual pass | Screen-by-screen 21st.dev integration with approval | 🔄 Shell done (approved); Home next, then Library, Studio chrome, Report, Progress, Settings |
+| 6. Visual pass | Screen-by-screen 21st.dev integration with approval | 🔄 Shell and Home done (approved); next Library, Studio chrome, Report, Progress, Settings |
 | 7. Practice extras | Slow-down, key change, recording & replay | ✅ Done (reviewed by you). Comparison/trends and count-in/metronome dropped by your decision |
 | 8. Validation | Profiling, varied songs, error handling | ⏳ |
 | 9. Packaging | Windows installer with Python runtime, models, FFmpeg | ⏳ |
@@ -129,6 +129,7 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
   Verified: 5 recorder unit tests, 4 session-store recording tests, engine Opus test; smoke 63/63 (6.4 s recorded → 28 KB Opus starting at the song start, real voice level, replay plays, consent resets per visit, delete-all keeps scores).
 
 - **2026-11-29** — Phase 6 (shell), approved by you: 21st.dev **Magnetic Dock** (Motiq / @rmahammad, MIT; tokens mapped to Muzi, current-screen dot, click-through hover zone, idle wave off, loop stops when settled) and **Aurora Background** (@pulkitxm, no licence stated — attribution kept; may be rewritten before public release; ¼-resolution canvas at 30 fps, paused in the Studio, hidden window and reduced motion respected, colours from Muzi's aurora tokens). Smoke 64/64. 21st.dev free tier: 2 component retrievals per day — Voice Orb (Caliper UI, @sarmaasis) pending for Home.
+- **2026-11-29** — Phase 6 (Home), built from your pasted 21st.dev prompts: **Voice Orb** (Caliper UI; driven by the real microphone as a warm-up that names the note you sing; stops animating at rest; Muzi colours), **Coverflow Carousel** (recent songs from your own album art, offline; click/Enter on the centre cover opens the Studio or Library; a drag never counts as a click; loops only with 4+ songs; Motion caption), **Interactive Grid** (violet cell glow over the stats). Plus a "Continue practising" quick start and weekly stats with counting numbers. No licence stated for these three components: attribution kept. Placeholders removed. The smoke-test window now ignores the real mouse (a stray click once navigated mid-test). Smoke 69/69.
 
 ## Decision log
 

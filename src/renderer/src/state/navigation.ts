@@ -37,6 +37,19 @@ export const studioLoopRequest = {
   },
 }
 
+/** The song the Library should select when it opens (e.g. from Home). */
+let librarySongId: string | null = null
+export const librarySelection = {
+  take: (): string | null => {
+    const id = librarySongId
+    librarySongId = null
+    return id
+  },
+  set: (id: string | null): void => {
+    librarySongId = id
+  },
+}
+
 /** The song the Studio should open with. */
 let studioSongId: string | null = null
 export const studioSelection = {

@@ -448,6 +448,28 @@ export async function runSmokeTest(win: BrowserWindow, engine: EngineClient, out
       const stats = await js<{ count: number }>(`window.muzi.sessions.recordingStats()`)
       const kept = await js<{ overall: number; recording: unknown } | null>(`window.muzi.sessions.get(${JSON.stringify(latest.id)})`)
       check('privacy: delete all recordings keeps the scores', /1 take/.test(before) && stats.count === 0 && !!kept && kept.recording === null, `${before.slice(0, 60)} → ${stats.count}`)
+
+      // ---- Home (Phase 6): quick start, stats, warm-up orb on the real mic ----------
+      await press('1')
+      await wait(1800)
+      const quick = await js<string>(`document.querySelector('[data-testid="quick-start"]')?.textContent ?? ''`)
+      check('home: quick start offers the last practised song', /Continue practising/.test(quick) && /Smoke Melody/.test(quick), quick.slice(0, 80))
+      const statsText = await js<string>(`document.querySelector('[data-testid="home-stats"]')?.textContent ?? ''`)
+      check('home: stats shown', /Takes this week/.test(statsText) && /Best score/.test(statsText), statsText.slice(0, 90))
+      await js(`document.querySelector('button[aria-label*="Press to start the microphone"]').click()`)
+      let orbText = ''
+      for (let i = 0; i < 40 && !/singing/.test(orbText); i++) {
+        await wait(150)
+        orbText = await js<string>(`document.querySelector('[data-testid="orb-status"]')?.textContent ?? ''`)
+      }
+      check('home: warm-up orb hears the voice and names the note', /You're singing [A-G]/.test(orbText), orbText)
+      await shot('home')
+      await js(`document.querySelector('button[aria-label*="Press to stop"]')?.click()`)
+      const caption = await js<string>(`document.querySelector('[data-testid="coverflow-caption"]')?.textContent ?? ''`)
+      check('home: recent-songs coverflow shows the song', /Smoke Melody/.test(caption) && /Ready to sing/.test(caption), caption.slice(0, 80))
+      await js(`(() => { const f = document.querySelector('[aria-roledescription="carousel"] [tabindex="0"]'); f.focus(); f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })()`)
+      await wait(2000)
+      check('home: Enter on the centre cover opens the Studio', await js<boolean>(`!!document.querySelector('canvas[aria-label^="Live pitch graph"]')`))
     }
   } catch (err) {
     check('smoke test crashed', false, String(err))

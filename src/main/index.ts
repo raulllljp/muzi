@@ -67,7 +67,14 @@ function createWindow(): BrowserWindow {
   })
 
   hardenWindow(win)
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => {
+    if (smokeDir) {
+      // The smoke test drives the UI with simulated input; keep the real mouse
+      // and keyboard focus away from it (a stray click once navigated mid-test).
+      win.showInactive()
+      win.setIgnoreMouseEvents(true)
+    } else win.show()
+  })
 
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   const hash = smokeDir ? 'smoke' : undefined // lets the smoke test reach test hooks

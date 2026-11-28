@@ -10,6 +10,7 @@ import { SongList } from '@/components/library/SongList'
 import { useLibrary } from '@/hooks/useLibrary'
 import { usePlayback } from '@/hooks/usePlayback'
 import { libraryStore } from '@/state/libraryStore'
+import { librarySelection } from '@/state/navigation'
 
 const FORMATS = SUPPORTED_AUDIO_EXTENSIONS.map((f) => f.toUpperCase()).join(', ')
 
@@ -84,7 +85,7 @@ export function LibraryScreen(): React.JSX.Element {
   const { songs, loaded, importing, lastImport } = useLibrary()
   const { songId: playingId, status } = usePlayback()
   const [query, setQuery] = useState('')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(() => librarySelection.take())
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
