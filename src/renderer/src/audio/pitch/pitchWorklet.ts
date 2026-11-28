@@ -27,6 +27,15 @@ export interface PitchFrame {
   rms: number
 }
 
+/** Raw microphone audio, posted only while voice recording is on. */
+export interface RawAudio {
+  kind: 'raw'
+  /** AudioContext time of data[0] */
+  t: number
+  sampleRate: number
+  data: Float32Array
+}
+
 const OUT_RATE = 16_000
 const MIN_HZ = 70
 const WINDOW = 512 // 32 ms integration window
@@ -47,13 +56,41 @@ class PitchProcessor extends AudioWorkletProcessor {
 
   constructor() {
     super()
-    this.port.onmessage = (e: MessageEvent<{ type: string }>) => {
+    this.port.onmessage = (e: MessageEvent<{ type: string; on?: boolean }>) => {
       if (e.data?.type === 'reset') {
         this.write = 0
         this.sinceHop = 0
         this.t0 = -1
         this.ring.fill(0)
+      } else if (e.data?.type === 'record') {
+        this.recording = !!e.data.on
+        this.raw = []
+        this.rawLen = 0
       }
+    }
+  }
+
+  // Raw voice capture (only while recording is switched on): ~100 ms batches
+  private recording = false
+  private raw: Float32Array[] = []
+  private rawLen = 0
+  private rawT0 = 0
+
+  private captureRaw(block: Float32Array): void {
+    if (!this.rawLen) this.rawT0 = currentTime
+    this.raw.push(block.slice())
+    this.rawLen += block.length
+    if (this.rawLen >= sampleRate / 10) {
+      const data = new Float32Array(this.rawLen)
+      let o = 0
+      for (const b of this.raw) {
+        data.set(b, o)
+        o += b.length
+      }
+      const msg: RawAudio = { kind: 'raw', t: this.rawT0, sampleRate, data }
+      this.port.postMessage(msg, [data.buffer])
+      this.raw = []
+      this.rawLen = 0
     }
   }
 
@@ -72,6 +109,7 @@ class PitchProcessor extends AudioWorkletProcessor {
       }
       ch = this.mix
     }
+    if (this.recording) this.captureRaw(ch)
 
     this.ds.process(ch, (s) => {
       this.ring[this.write % FRAME] = s

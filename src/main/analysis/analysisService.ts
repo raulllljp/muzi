@@ -20,6 +20,7 @@ interface Hooks {
  */
 export class AnalysisService {
   private queue: string[] = []
+  private retried = new Set<string>() // songs already retried once after a GPU error
   private current: { songId: string; taskId: string } | null = null
 
   constructor(
@@ -100,12 +101,20 @@ export class AnalysisService {
         0, // no timeout: long-running, cancellable
       )
       if (this.store.get(songId)) this.store.saveAnalysis(songId, summary, PIPELINE_VERSION)
+      this.retried.delete(songId)
     } catch (err) {
       if (!this.store.get(songId)) {
         /* song removed meanwhile */
       } else if (err instanceof EngineError && err.code === CANCELLED_CODE) {
         this.restoreStatus(songId)
+      } else if (/CUDA/i.test(String((err as Error)?.message)) && !this.retried.has(songId)) {
+        // GPU hiccups (e.g. another app briefly grabbing the GPU) are usually transient: retry once
+        console.warn(`[analysis] GPU error on ${songId}, retrying once:`, (err as Error).message)
+        this.retried.add(songId)
+        this.queue.unshift(songId)
+        this.store.setAnalysisStatus(songId, 'queued')
       } else {
+        this.retried.delete(songId)
         this.store.setAnalysisStatus(songId, 'failed', friendlyError(err))
       }
     } finally {

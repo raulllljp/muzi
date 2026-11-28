@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { motion } from 'motion/react'
-import { ArrowLeft, Info, Lightbulb, Mic, Repeat, Sparkles, ThumbsUp, Trash2, Trophy } from 'lucide-react'
+import { ReplayPlayer } from '@/audio/replay'
+import { recordingNotes } from '@/audio/studio/finishTake'
+import { ReplayPanel } from '@/components/report/ReplayPanel'
+import { ArrowLeft, Headphones, Info, Lightbulb, Mic, Repeat, Sparkles, ThumbsUp, Trash2, Trophy } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { mediaUrl, type PitchData, type SessionDetail, type SessionSummary, type SessionTake } from '@shared/ipc'
 import { buildFeedback } from '@shared/feedback'
@@ -32,10 +35,36 @@ function Metric({ label, value, sub, hint }: { label: string; value: string; sub
 
 const ICON = { praise: ThumbsUp, tip: Lightbulb, info: Info } as const
 
+/** Shown instead of "Listen back" when a take has no recording, always saying why. */
+function NoRecording({ note }: { note: string | undefined }): React.JSX.Element {
+  const text =
+    note === 'empty'
+      ? 'Recording was on, but no singing was captured during playback, so there is nothing to play back. Check the mic is on and sing while the song plays.'
+      : note?.startsWith('failed')
+        ? `The recording could not be saved (${note.slice(8)}). The score above is safe.`
+        : 'This take wasn’t recorded. To hear yourself next time, switch on “Record voice” (bottom right in the Studio, next to Mic) before you sing.'
+  return (
+    <section className="bg-card/40 flex items-start gap-2 rounded-xl border border-dashed p-4 text-sm" data-testid="no-recording">
+      <Headphones className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+      <div>
+        <h2 className="font-semibold">Listen back</h2>
+        <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed">{text}</p>
+      </div>
+    </section>
+  )
+}
+
 export function ReportScreen(): React.JSX.Element {
   const [data, setData] = useState<Loaded | null>(null)
   const [missing, setMissing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [player] = useState(() => new ReplayPlayer())
+  useEffect(() => () => player.dispose(), [player])
+  useEffect(() => {
+    const d = data?.detail
+    if (d?.recording) void player.load(d.songId, d.id, d.recording, d.settings)
+  }, [data, player])
+  const getPlayhead = useCallback(() => player.getSongPosition(), [player])
 
   useEffect(() => {
     const id = reportSelection.get()
@@ -148,6 +177,8 @@ export function ReportScreen(): React.JSX.Element {
           <Metric label={`Within ±${d.settings.toleranceCents} ¢`} value={pct(r.withinTolerance)} sub="of your singing" hint="Share of your sung frames inside the green zone." />
         </div>
 
+        {d.recording ? <ReplayPanel player={player} detail={d} /> : <NoRecording note={recordingNotes.get(d.id)} />}
+
         {/* Graph */}
         <section className="bg-card/60 rounded-xl border p-4 backdrop-blur-md">
           <div className="mb-2 flex items-center justify-between">
@@ -160,7 +191,17 @@ export function ReportScreen(): React.JSX.Element {
             </div>
           </div>
           {pitch && take ? (
-            <SessionGraph pitch={pitch} take={take} phrases={r.phrases} octaveFree={d.settings.octaveFree} tolerance={d.settings.toleranceCents} zeroCredit={d.settings.zeroCreditCents} semitones={d.settings.semitones ?? 0} />
+            <SessionGraph
+              pitch={pitch}
+              take={take}
+              phrases={r.phrases}
+              octaveFree={d.settings.octaveFree}
+              tolerance={d.settings.toleranceCents}
+              zeroCredit={d.settings.zeroCreditCents}
+              semitones={d.settings.semitones ?? 0}
+              onSeek={d.recording ? (t) => void player.play(t) : undefined}
+              getPlayhead={d.recording ? getPlayhead : undefined}
+            />
           ) : (
             <p className="text-muted-foreground py-10 text-center text-xs">The detailed graph isn't available (the song's analysis or this take's data is missing).</p>
           )}

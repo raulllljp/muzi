@@ -82,4 +82,12 @@ export const migrations: Migration[] = [
       CREATE INDEX sessions_time ON sessions (started_at DESC);
     `,
   },
+  {
+    version: 5,
+    name: 'voice recordings',
+    sql: `
+      -- JSON RecordingInfo when the take has a voice recording (opt-in), else NULL
+      ALTER TABLE sessions ADD COLUMN recording_json TEXT;
+    `,
+  },
 ]

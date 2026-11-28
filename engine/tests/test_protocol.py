@@ -113,6 +113,20 @@ def test_native_imports_in_worker_do_not_deadlock(engine: EngineProc) -> None:
     assert resp["result"] == "pong"
 
 
+def test_audio_compress_to_opus(engine: EngineProc, tmp_path: Path) -> None:
+    import numpy as np
+    import soundfile as sf
+
+    wav = tmp_path / "voice.wav"
+    sf.write(wav, (0.3 * np.sin(2 * np.pi * 220 * np.arange(22_050 * 3) / 22_050)).astype(np.float32), 22_050, subtype="PCM_16")
+    out = tmp_path / "voice.ogg"
+    resp, _ = engine.response(engine.send("audio.compress", {"inputPath": str(wav), "outputPath": str(out)}), timeout=60)
+    assert resp["result"]["sampleRate"] == 24_000  # 22.05 kHz is not an Opus rate: resampled
+    data, sr = sf.read(out)
+    assert sr == 24_000 and abs(len(data) / sr - 3.0) < 0.05
+    assert out.stat().st_size < wav.stat().st_size / 5
+
+
 def test_clean_exit_on_stdin_close(engine: EngineProc) -> None:
     engine.response(engine.send("engine.ping"))
     assert engine.close() == 0

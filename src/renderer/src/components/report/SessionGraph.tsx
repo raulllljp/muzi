@@ -24,6 +24,8 @@ export function SessionGraph({
   tolerance,
   zeroCredit,
   semitones = 0,
+  onSeek,
+  getPlayhead,
 }: {
   pitch: PitchData
   take: SessionTake
@@ -32,12 +34,38 @@ export function SessionGraph({
   tolerance: number
   zeroCredit: number
   semitones?: number
+  /** Replay from a song time (click on the graph) */
+  onSeek?: (songSec: number) => void
+  /** Current replay position (song time), drawn as a playhead */
+  getPlayhead?: () => number | null
 }): React.JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const headRef = useRef<HTMLDivElement>(null)
   const [hover, setHover] = useState<{ x: number; p: PhraseScore } | null>(null)
   const hop = take.hopSec
   const t0 = take.startFrame * hop
   const t1 = (take.startFrame + take.midi.length) * hop
+
+  // Replay playhead: a positioned line moved every animation frame (no redraw)
+  useEffect(() => {
+    if (!getPlayhead) return
+    let raf = 0
+    const tick = (): void => {
+      raf = requestAnimationFrame(tick)
+      const el = headRef.current
+      const canvas = canvasRef.current
+      if (!el || !canvas) return
+      const t = getPlayhead()
+      if (t === null || t < t0 || t > t1) {
+        el.style.opacity = '0'
+        return
+      }
+      el.style.opacity = '1'
+      el.style.transform = `translateX(${LABEL_W + ((t - t0) / (t1 - t0)) * (canvas.clientWidth - LABEL_W)}px)`
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [getPlayhead, t0, t1])
 
   useEffect(() => {
     const canvas = canvasRef.current!
@@ -164,7 +192,16 @@ export function SessionGraph({
           setHover(p ? { x: e.clientX - r.left, p } : null)
         }}
         onPointerLeave={() => setHover(null)}
+        onPointerDown={(e) => {
+          if (!onSeek) return
+          const r = e.currentTarget.getBoundingClientRect()
+          const t = t0 + ((e.clientX - r.left - LABEL_W) / (r.width - LABEL_W)) * (t1 - t0)
+          const p = phrases.find((ph) => t >= ph.start && t <= ph.end)
+          onSeek(p ? p.start : Math.max(t0, t)) // a phrase replays from its start
+        }}
+        style={{ cursor: onSeek ? 'pointer' : undefined }}
       />
+      {getPlayhead && <div ref={headRef} aria-hidden className="bg-foreground pointer-events-none absolute top-0 left-0 h-[calc(100%-22px)] w-0.5 opacity-0" />}
       {hover && (
         <div className="bg-popover pointer-events-none absolute top-2 -translate-x-1/2 rounded-md border px-2 py-1 text-[11px] shadow" style={{ left: hover.x }}>
           <div className="font-medium">

@@ -269,6 +269,11 @@ export function StudioScreen({ onExit }: { onExit: () => void }): React.JSX.Elem
             </option>
           ))}
         </select>
+        {snap.recording && (
+          <span className="text-destructive flex items-center gap-1.5 text-xs font-semibold" role="status" data-testid="rec-indicator">
+            <span className="bg-destructive size-2 animate-pulse rounded-full" /> REC
+          </span>
+        )}
         {studio.pitch?.tonic && (
           <span className="text-muted-foreground text-xs">
             Sa = <span className="text-foreground font-medium">{pitchClassName(tonicPc)}</span>

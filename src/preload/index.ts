@@ -51,6 +51,9 @@ const api: MuziApi = {
     get: (id) => ipcRenderer.invoke(Invoke.sessionsGet, id),
     take: (id) => ipcRenderer.invoke(Invoke.sessionsTake, id),
     remove: (id) => ipcRenderer.invoke(Invoke.sessionsRemove, id),
+    saveRecording: (id, rec) => ipcRenderer.invoke(Invoke.sessionsSaveRecording, id, rec),
+    recordingStats: () => ipcRenderer.invoke(Invoke.sessionsRecordingStats),
+    deleteAllRecordings: () => ipcRenderer.invoke(Invoke.sessionsDeleteAllRecordings),
   },
   variants: {
     prepare: (songId, speedPct, semitones) => ipcRenderer.invoke(Invoke.variantPrepare, songId, speedPct, semitones),

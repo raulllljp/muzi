@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
-import { Monitor, Moon, RotateCw, Sun, Play, Square } from 'lucide-react'
+import { Monitor, Moon, RotateCw, Sun, Play, Square, Trash2 } from 'lucide-react'
 import type { AppInfo, EngineInfo, TaskProgress, ThemeMode } from '@shared/ipc'
 import { cn } from '@/lib/utils'
+import { formatBytes } from '@/lib/format'
 import { useEngineStatus } from '@/hooks/useEngineStatus'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 
 function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }): React.JSX.Element {
   return (
@@ -135,6 +137,42 @@ function EngineSection(): React.JSX.Element {
   )
 }
 
+function PrivacySection(): React.JSX.Element {
+  const [stats, setStats] = useState<{ count: number; bytes: number } | null>(null)
+  const [confirm, setConfirm] = useState(false)
+  const refresh = (): void => void window.muzi.sessions.recordingStats().then(setStats)
+  useEffect(refresh, [])
+  return (
+    <Section title="Privacy" description="Muzi works offline and never uploads anything. Your songs, scores and recordings stay on this computer.">
+      <div className="flex items-center justify-between gap-4 text-xs" data-testid="privacy-recordings">
+        <span>
+          Voice recordings:{' '}
+          <span className="font-medium">
+            {stats ? (stats.count ? `${stats.count} take${stats.count === 1 ? '' : 's'}, ${formatBytes(stats.bytes)}` : 'none') : '…'}
+          </span>
+          <span className="text-muted-foreground block text-[11px]">Only made when you switch on “Record voice” in the Studio.</span>
+        </span>
+        <Button disabled={!stats?.count} onClick={() => setConfirm(true)}>
+          <Trash2 /> Delete all recordings
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={confirm}
+        title="Delete all voice recordings?"
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setConfirm(false)}
+        onConfirm={() => {
+          setConfirm(false)
+          void window.muzi.sessions.deleteAllRecordings().then(refresh)
+        }}
+      >
+        {stats?.count} recording{stats?.count === 1 ? '' : 's'} will be permanently deleted. Your scores, reports and pitch lines are kept. This can't be undone.
+      </ConfirmDialog>
+    </Section>
+  )
+}
+
 function AboutSection(): React.JSX.Element {
   const [info, setInfo] = useState<AppInfo | null>(null)
   useEffect(() => void window.muzi.app.info().then(setInfo), [])
@@ -168,6 +206,7 @@ export function SettingsScreen({ mode, setMode }: { mode: ThemeMode; setMode: (m
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <AppearanceSection mode={mode} setMode={setMode} />
         <EngineSection />
+        <PrivacySection />
         <AboutSection />
       </div>
     </div>

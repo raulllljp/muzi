@@ -1,6 +1,7 @@
 import { PITCH_TOLERANCE_CENTS, PITCH_ZERO_CREDIT_CENTS, type SessionSummary } from '@shared/ipc'
 import { scoreTake } from '@shared/scoring'
 import type { StudioEngine } from './StudioEngine'
+import { REC_RATE } from './voiceRecorder'
 
 export type FinishResult = { ok: true; session: SessionSummary } | { ok: false; reason: string }
 
@@ -46,6 +47,25 @@ export async function finishTake(engine: StudioEngine): Promise<FinishResult> {
     settings,
     take: { hopSec: engine.hopSec, startFrame: first, midi, attempted },
   })
+
+  // Voice recording (only if switched on for this visit). The outcome is noted
+  // for the report, so a missing recording is always explained, never silent.
+  const rec = engine.takeRecording()
+  if (!snap.recording) recordingNotes.set(session.id, 'off')
+  else if (!rec || rec.seconds < 1) recordingNotes.set(session.id, 'empty')
+  else {
+    try {
+      const pcm = rec.pcm.buffer.slice(rec.pcm.byteOffset, rec.pcm.byteOffset + rec.pcm.byteLength) as ArrayBuffer
+      await window.muzi.sessions.saveRecording(session.id, { sampleRate: REC_RATE, startSample: rec.startSample, pcm })
+      session.hasRecording = true
+    } catch (err) {
+      console.warn('Could not save the recording', err) // the scored take is still saved
+      recordingNotes.set(session.id, `failed: ${(err as Error).message}`)
+    }
+  }
   engine.clearTake()
   return { ok: true, session }
 }
+
+/** Why a just-saved take has no recording ('off' | 'empty' | 'failed: …'), for the report. */
+export const recordingNotes = new Map<string, string>()

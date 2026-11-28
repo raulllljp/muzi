@@ -264,6 +264,8 @@ export async function runSmokeTest(win: BrowserWindow, engine: EngineClient, out
       const fbCount = await js<number>(`document.querySelectorAll('[data-testid="report-feedback"] li').length`)
       check('report: feedback given', fbCount >= 2, `${fbCount} items`)
       check('report: comparison graph drawn', await js<boolean>(`!!document.querySelector('canvas[aria-label="Your take compared with the original melody"]')`))
+      const noRec = await js<string>(`document.querySelector('[data-testid="no-recording"]')?.textContent ?? ''`)
+      check('report: a take without recording explains how to record', /Record voice/.test(noRec), noRec.slice(0, 70))
       await shot('report')
       await js(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('Delete take'))?.click()`)
       await wait(400)
@@ -391,6 +393,61 @@ export async function runSmokeTest(win: BrowserWindow, engine: EngineClient, out
       const keyErr = await js<string>(`[...document.querySelectorAll('p.text-destructive')].map(p => p.textContent).join(' ')`)
       const toNum = (t: string): number => (t === 'Original' ? 0 : Number(t.replace('−', '-')))
       check('regression: rapid key clicks settle on the last one, no error', toNum(keyAfter) === toNum(keyBefore) - 3 && !keyErr, `${keyBefore} → ${keyAfter}${keyErr ? ` · ${keyErr}` : ''}`)
+
+      // ---- Voice recording and replay ------------------------------------------------
+      const recBtn = `[...document.querySelectorAll('button')].find(b => /Record voice|Recording/.test(b.textContent))`
+      check('recording: off by default', await js<boolean>(`${recBtn}?.getAttribute('aria-pressed') === 'false'`))
+      await js(`${recBtn}.click()`)
+      await wait(300)
+      check('recording: REC indicator when on', await js<boolean>(`!!document.querySelector('[data-testid="rec-indicator"]')`))
+      await js(`document.querySelector('button[aria-label="Restart"]').click()`)
+      await js(`document.querySelector('button[aria-label="Play"]').click()`)
+      await wait(6500)
+      await clickBtn('Finish & score')
+      let replayUp = false
+      for (let i = 0; i < 30 && !replayUp; i++) {
+        await wait(300)
+        replayUp = await js<boolean>(`!!document.querySelector('[data-testid="replay-panel"]')`)
+      }
+      check('recording: report offers Listen back', replayUp)
+      const latest = (await js<{ id: string; songId: string }[]>(`window.muzi.sessions.list()`))[0]!
+      const recInfo = await js<{ format: string; seconds: number; startSample: number; sampleRate: number } | null>(`window.muzi.sessions.get(${JSON.stringify(latest.id)}).then(d => d.recording)`)
+      check(
+        'recording: saved as compressed Opus, ~6 s, starting near the song start',
+        !!recInfo && recInfo.format === 'opus' && recInfo.seconds > 4 && recInfo.seconds < 8 && recInfo.startSample / recInfo.sampleRate < 1,
+        JSON.stringify(recInfo),
+      )
+      const voiceRms = await js<number>(`(async () => {
+        const r = await fetch('muzi-media://song/${latest.songId}/session/${latest.id}/voice')
+        if (!r.ok) return -r.status
+        const buf = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(await r.arrayBuffer())
+        const d = buf.getChannelData(0); let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i]
+        return Math.sqrt(s / d.length)
+      })()`)
+      check('recording: contains the voice (not silence)', voiceRms > 0.02, voiceRms.toFixed(3))
+      await js(`document.querySelector('button[aria-label="Play replay"]').click()`)
+      await wait(1500)
+      const replayT = await js<string>(`document.querySelector('[data-testid="replay-time"]').textContent`)
+      await js(`document.querySelector('button[aria-label="Pause replay"]')?.click()`)
+      check('recording: replay plays', replayT !== '0:00', replayT)
+      await shot('report-replay')
+
+      await press('3')
+      await wait(1500)
+      check('recording: consent resets each Studio visit', await js<boolean>(`${recBtn}?.getAttribute('aria-pressed') === 'false'`))
+      await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+      await wait(500)
+
+      await press('5')
+      await wait(800)
+      const before = await js<string>(`document.querySelector('[data-testid="privacy-recordings"]').textContent`)
+      await js(`[...document.querySelectorAll('[data-testid="privacy-recordings"] button')].find(b => b.textContent.includes('Delete all'))?.click()`)
+      await wait(300)
+      await js(`[...document.querySelectorAll('[role="alertdialog"] button')].find(b => b.textContent === 'Delete')?.click()`)
+      await wait(600)
+      const stats = await js<{ count: number }>(`window.muzi.sessions.recordingStats()`)
+      const kept = await js<{ overall: number; recording: unknown } | null>(`window.muzi.sessions.get(${JSON.stringify(latest.id)})`)
+      check('privacy: delete all recordings keeps the scores', /1 take/.test(before) && stats.count === 0 && !!kept && kept.recording === null, `${before.slice(0, 60)} → ${stats.count}`)
     }
   } catch (err) {
     check('smoke test crashed', false, String(err))

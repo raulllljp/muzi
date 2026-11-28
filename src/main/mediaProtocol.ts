@@ -36,13 +36,28 @@ export function registerMediaScheme(): void {
  * file names come from the database (never from the URL), so the renderer
  * cannot use this to read arbitrary files.
  */
-export function handleMediaProtocol(store: LibraryStore, paths: LibraryPaths): void {
+export function handleMediaProtocol(
+  store: LibraryStore,
+  paths: LibraryPaths,
+  recordingPath: (songId: string, sessionId: string) => string | null,
+): void {
   protocol.handle(MEDIA_SCHEME, async (request) => {
     const url = new URL(request.url)
     const [, songId, kind, ...rest] = url.pathname.split('/')
     if (url.host !== 'song' || !isSongId(songId) || !kind) return new Response('Not found', { status: 404 })
     const files = store.files(songId)
     let fileName: string | null = null
+    if (kind === 'session') {
+      // /session/<sessionId>/voice: a take's voice recording (path from the database)
+      const [sid, what, ...extra] = rest
+      const full = !extra.length && what === 'voice' && isSongId(sid) ? recordingPath(songId, sid) : null
+      if (!full || !existsSync(full)) return new Response('Not found', { status: 404 })
+      const upstream = await net.fetch(pathToFileURL(full).toString())
+      const headers = new Headers(upstream.headers)
+      headers.set('Access-Control-Allow-Origin', '*')
+      headers.set('Cache-Control', 'no-cache')
+      return new Response(upstream.body, { status: upstream.status, headers })
+    }
     if (kind === 'variant') {
       // /variant/<key>/<stem>: key and stem are checked against fixed patterns
       const [key, stem, ...extra] = rest

@@ -121,8 +121,26 @@ export function StudioTransport({
 
       {speedKey}
 
+      <div className="ml-auto flex flex-col items-end gap-0.5">
+        <Button
+          className={cn(snap.recording && 'border-destructive/60 text-destructive')}
+          onClick={() => studio.setRecording(!snap.recording)}
+          aria-pressed={snap.recording}
+          title={
+            snap.recording
+              ? 'Recording your voice with this take. Click to stop and discard it.'
+              : 'Record your voice with this take so you can listen back in the report. Stored only on this computer.'
+          }
+        >
+          <span className={cn('size-2.5 rounded-full', snap.recording ? 'bg-destructive animate-pulse' : 'bg-muted-foreground/60')} aria-hidden />
+          {snap.recording ? 'Recording' : 'Record voice'}
+        </Button>
+        <span className="text-muted-foreground text-[10px]" data-testid="record-hint">
+          {snap.recording ? 'You can listen back in the report' : 'Off: switch on to listen back later'}
+        </span>
+      </div>
       <Button
-        className={cn('ml-auto', micOn && 'border-on-pitch/50 text-on-pitch')}
+        className={cn(micOn && 'border-on-pitch/50 text-on-pitch')}
         onClick={onToggleMic}
         disabled={snap.mic === 'starting'}
         title={micOn ? snap.micLabel : 'Turn on the microphone (M)'}

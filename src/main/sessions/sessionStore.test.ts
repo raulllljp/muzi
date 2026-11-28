@@ -52,6 +52,68 @@ describe('SessionStore', () => {
     expect(store.list()).toHaveLength(0)
   })
 
+  it('saves a voice recording, reports stats, serves its path, and deletes all', async () => {
+    const s = await store.save(req())
+    const pcm = new Int16Array(24_000).map((_, i) => Math.round(8000 * Math.sin(i / 10)))
+    const info = await store.saveRecording(s.id, { sampleRate: 24_000, startSample: 48_000, pcm: pcm.buffer })
+    expect(info.format).toBe('wav') // this store has no compressor
+    expect(info.seconds).toBeCloseTo(1)
+    expect(store.get(s.id)?.recording?.startSample).toBe(48_000)
+    expect(store.list()[0]?.hasRecording).toBe(true)
+    const path = store.recordingPath(SONG, s.id)!
+    expect(existsSync(path)).toBe(true)
+    expect(store.recordingPath('00000000-0000-4000-8000-000000000000', s.id)).toBeNull() // wrong song
+    expect(store.recordingStats()).toEqual({ count: 1, bytes: info.bytes })
+    expect(await store.deleteAllRecordings()).toBe(1)
+    expect(existsSync(path)).toBe(false)
+    expect(store.get(s.id)?.recording).toBeNull()
+    expect(store.get(s.id)?.result.overall).toBe(72) // the score is kept
+  })
+
+  it('uses the compressor when available and removes the WAV', async () => {
+    const db = openDatabase('', ':memory:')
+    const lib = new LibraryStore(db)
+    lib.insert({
+      id: SONG, title: 'Song', artist: null, album: null, durationSec: 60, format: 'wav', codec: null, sampleRate: 44100,
+      channels: 2, fileSize: 1, sha256: 'y', originalName: 'a.wav', sourcePath: 'a', artworkFile: null, importedAt: 1,
+    })
+    const st = new SessionStore(db, paths, async (wav, out) => {
+      const { copyFile, stat } = await import('node:fs/promises')
+      await copyFile(wav, out)
+      return { bytes: (await stat(out)).size, sampleRate: 48_000 }
+    })
+    const s = await st.save(req())
+    const info = await st.saveRecording(s.id, { sampleRate: 24_000, startSample: 24_000, pcm: new Int16Array(2400).buffer })
+    expect(info.format).toBe('opus')
+    expect(info.file.endsWith('.ogg')).toBe(true)
+    expect(info.startSample).toBe(48_000) // rescaled to the stored rate: still 1.0 s
+    expect(existsSync(paths.songFile(SONG, `sessions/${s.id}.voice.wav`))).toBe(false)
+    await st.remove(s.id)
+    expect(existsSync(paths.songFile(SONG, `sessions/${info.file}`))).toBe(false)
+  })
+
+  it('keeps the WAV when compression fails', async () => {
+    const db = openDatabase('', ':memory:')
+    new LibraryStore(db).insert({
+      id: SONG, title: 'Song', artist: null, album: null, durationSec: 60, format: 'wav', codec: null, sampleRate: 44100,
+      channels: 2, fileSize: 1, sha256: 'z', originalName: 'a.wav', sourcePath: 'a', artworkFile: null, importedAt: 1,
+    })
+    const st = new SessionStore(db, paths, async () => {
+      throw new Error('engine down')
+    })
+    const s = await st.save(req())
+    const info = await st.saveRecording(s.id, { sampleRate: 24_000, startSample: 0, pcm: new Int16Array(240).buffer })
+    expect(info.format).toBe('wav')
+    expect(existsSync(st.recordingPath(SONG, s.id)!)).toBe(true)
+  })
+
+  it('rejects bad recordings', async () => {
+    const s = await store.save(req())
+    await expect(store.saveRecording(s.id, { sampleRate: 24_000, startSample: -5, pcm: new Int16Array(10).buffer })).rejects.toThrow()
+    await expect(store.saveRecording(s.id, { sampleRate: 1, startSample: 0, pcm: new Int16Array(10).buffer })).rejects.toThrow()
+    await expect(store.saveRecording(s.id, { sampleRate: 24_000, startSample: 0, pcm: new ArrayBuffer(0) })).rejects.toThrow()
+  })
+
   it('rejects malformed or out-of-range data', () => {
     expect(() => validateSave({ ...req(), result: { ...req().result, overall: 140 } })).toThrow()
     expect(() => validateSave({ ...req(), take: { ...req().take, midi: [1e9], attempted: [1] } })).toThrow()

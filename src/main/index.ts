@@ -97,7 +97,8 @@ if (!app.requestSingleInstanceLock()) {
     const libraryPaths = new LibraryPaths(app.getPath('userData'))
     const library = new LibraryStore(db)
     const importer = new Importer(library, libraryPaths)
-    handleMediaProtocol(library, libraryPaths)
+    // Called per request, after `sessions` below is created
+    handleMediaProtocol(library, libraryPaths, (songId, sid) => sessions.recordingPath(songId, sid))
     void importer.adoptOrphans().then((songs) => {
       if (!songs.length) return
       console.log(`[library] recovered ${songs.length} song(s) from library folders`)
@@ -111,7 +112,9 @@ if (!app.requestSingleInstanceLock()) {
     analysis.recover()
 
     nativeTheme.themeSource = settings.get('appearance.theme')
-    const sessions = new SessionStore(db, libraryPaths)
+    const sessions = new SessionStore(db, libraryPaths, (wavPath, outPath) =>
+      engine.request<{ bytes: number; sampleRate: number }>('audio.compress', { inputPath: wavPath, outputPath: outPath }, 60_000),
+    )
     const variants = new VariantService(engine, library, libraryPaths, (p) => mainWindow?.webContents.send(Events.variantProgress, p))
     registerIpc({ getWindow: () => mainWindow, settings, engine, library, importer, analysis, sessions, variants, sqlite: sqliteVersion(db) })
 

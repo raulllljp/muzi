@@ -7,6 +7,7 @@ import {
   type AppInfo,
   type EngineInfo,
   type ImportOutcome,
+  type RecordingUpload,
   type TaskResult,
   type ThemeMode,
 } from '@shared/ipc'
@@ -185,6 +186,9 @@ export function registerIpc({ getWindow, settings, engine, library, importer, an
   handle(Invoke.sessionsGet, (_e, id: unknown) => sessions.get(sessionId(id)))
   handle(Invoke.sessionsTake, (_e, id: unknown) => sessions.take(sessionId(id)))
   handle(Invoke.sessionsRemove, (_e, id: unknown) => sessions.remove(sessionId(id)))
+  handle(Invoke.sessionsSaveRecording, (_e, id: unknown, rec: unknown) => sessions.saveRecording(sessionId(id), rec as RecordingUpload))
+  handle(Invoke.sessionsRecordingStats, () => sessions.recordingStats())
+  handle(Invoke.sessionsDeleteAllRecordings, () => sessions.deleteAllRecordings())
 
   // -- Speed / key variants ------------------------------------------------------
   handle(Invoke.variantPrepare, (_e, songId: unknown, speedPct: unknown, semitones: unknown) => {

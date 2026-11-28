@@ -1,6 +1,7 @@
 import { mediaUrl, PITCH_TOLERANCE_CENTS, variantKey, variantUrl, type PitchData } from '@shared/ipc'
 import workletUrl from '../pitch/pitchWorklet.ts?worker&url'
-import type { PitchFrame } from '../pitch/pitchWorklet'
+import type { PitchFrame, RawAudio } from '../pitch/pitchWorklet'
+import { VoiceRecorder } from './voiceRecorder'
 import { JumpFilter } from '../pitch/jumpFilter'
 import { centsBetween, foldToReference, guidance, hzToMidi, refAt, songTimeAt, type Guidance, type Loop, type PlayAnchor } from './timeline'
 
@@ -25,6 +26,8 @@ export interface StudioSnapshot {
   /** Practice speed in percent (100 = original) and key shift in semitones */
   speedPct: number
   semitones: number
+  /** Voice recording switched on for this visit (opt-in) */
+  recording: boolean
 }
 
 /** Live values, mutated in place ~100×/s; read them from animation frames, not React. */
@@ -75,6 +78,7 @@ export class StudioEngine {
   private starting = false
   private playToken = 0
   private jump = new JumpFilter()
+  private recorder: VoiceRecorder | null = null
 
   /** Reference contour (MIDI, NaN = unvoiced) and the user's take on the same 10 ms grid. */
   pitch: PitchData | null = null
@@ -100,7 +104,7 @@ export class StudioEngine {
   private snap: StudioSnapshot = {
     songId: null, status: 'idle', error: null, durationSec: 0, loop: null,
     mic: 'off', micError: null, micLabel: '', vocalsVolume: 0.5, musicVolume: 0.9,
-    latencyMs: -1, calibrated: false, octaveFree: true, speedPct: 100, semitones: 0,
+    latencyMs: -1, calibrated: false, octaveFree: true, speedPct: 100, semitones: 0, recording: false,
   }
 
   // -- store ------------------------------------------------------------------
@@ -184,6 +188,7 @@ export class StudioEngine {
       this.attempted = new Uint8Array(pitch.frameCount)
       this.takeStartedAt = 0
       this.update({ status: 'ready', durationSec: Math.min(vocals.duration, music.duration), speedPct: 100, semitones: 0 })
+      this.recorder = this.snap.recording ? new VoiceRecorder(this.snap.durationSec) : null
     } catch (err) {
       if (token !== this.loadToken) return
       console.error('Studio load failed', err)
@@ -216,12 +221,17 @@ export class StudioEngine {
     const wasPlaying = this.snap.status === 'playing'
     this.stop()
     this.stems = { vocals, music }
+    const speedChanged = speedPct / 100 !== this.rate
     this.rate = speedPct / 100
+    this.update({ speedPct, semitones: this.snap.semitones, durationSec: Math.min(vocals.duration, music.duration) * this.rate })
     if (semitones !== this.snap.semitones) {
       this.ref = Float32Array.from(this.baseRef, (m) => m + semitones)
+      this.update({ semitones })
       this.clearTake()
+    } else if (speedChanged) {
+      // The recording is laid out at the old speed; start it afresh at the new one
+      this.recorder = this.snap.recording ? new VoiceRecorder(this.snap.durationSec / this.rate) : null
     }
-    this.update({ speedPct, semitones, durationSec: Math.min(vocals.duration, music.duration) * this.rate })
     this.offset = pos
     this.recent = []
     this.jump.reset()
@@ -317,11 +327,43 @@ export class StudioEngine {
     return Math.min(bufT * this.rate, this.snap.durationSec)
   }
 
-  /** Forget the current take (the user's sung line). */
+  /** Forget the current take (the user's sung line and any recording of it). */
   clearTake(): void {
     this.user.fill(NaN)
     this.attempted.fill(0)
     this.takeStartedAt = 0
+    this.recorder = this.snap.recording ? new VoiceRecorder(this.snap.durationSec / this.rate) : null
+  }
+
+  /**
+   * Voice recording for the current take (opt-in, off by default). Turning it
+   * off discards what was recorded so far.
+   */
+  setRecording(on: boolean): void {
+    this.update({ recording: on })
+    this.recorder = on ? (this.recorder ?? new VoiceRecorder(this.snap.durationSec / this.rate)) : null
+    this.mic?.node.port.postMessage({ type: 'record', on })
+  }
+
+  /** The recorded voice of the current take, if recording was on and anything was sung. */
+  takeRecording(): ({ startSample: number; pcm: Int16Array } & { seconds: number }) | null {
+    const r = this.recorder?.extract()
+    return r ? { ...r, seconds: this.recorder!.spanSec } : null
+  }
+
+  private handleRaw(msg: RawAudio): void {
+    const lat = this.latencySec
+    if (!this.recorder || this.snap.status !== 'playing' || !this.anchor) return
+    // Same alignment as the pitch line: this audio answers what was heard `lat` earlier
+    let t = msg.t - lat
+    let data = msg.data
+    if (t < this.anchor.ctxStart) {
+      const skip = Math.ceil((this.anchor.ctxStart - t) * msg.sampleRate)
+      if (skip >= data.length) return
+      data = data.subarray(skip)
+      t = this.anchor.ctxStart
+    }
+    this.recorder.write(songTimeAt(t, this.anchor), data, msg.sampleRate) // buffer (practice) time
   }
 
   /** Seconds of the song attempted in the current take. */
@@ -408,7 +450,11 @@ export class StudioEngine {
       mute.gain.value = 0 // keeps the node pulled by the graph without making the mic audible
       source.connect(node)
       node.connect(mute).connect(ctx.destination)
-      node.port.onmessage = (e: MessageEvent<PitchFrame[]>) => this.handleFrames(e.data)
+      node.port.onmessage = (e: MessageEvent<PitchFrame[] | RawAudio>) => {
+        if (Array.isArray(e.data)) this.handleFrames(e.data)
+        else if (e.data?.kind === 'raw') this.handleRaw(e.data)
+      }
+      if (this.snap.recording) node.port.postMessage({ type: 'record', on: true })
       this.mic = { stream, node, source }
       await ctx.resume()
       this.update({ mic: 'on', micLabel: stream.getAudioTracks()[0]?.label ?? 'Microphone' })
@@ -487,6 +533,8 @@ export class StudioEngine {
   release(): void {
     this.pause()
     this.stopMic()
+    // Consent is per Studio visit: recording is off again next time
+    if (this.snap.recording) this.setRecording(false)
     void this.ctx?.suspend()
   }
 }

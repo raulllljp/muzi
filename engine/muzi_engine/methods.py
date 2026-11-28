@@ -45,6 +45,24 @@ def register(server: Server) -> None:
 
         return device_info()
 
+    @server.method("audio.compress")
+    def audio_compress(inputPath: str, outputPath: str) -> dict:  # noqa: N803
+        """Voice recording WAV → Ogg/Opus (~0.3 MB per minute). Opus needs 8/12/16/24/48 kHz."""
+        from pathlib import Path
+
+        import soundfile as sf
+
+        data, sr = sf.read(inputPath, dtype="float32")
+        if sr not in (8000, 12000, 16000, 24000, 48000):
+            from .audio_io import resample_mono
+
+            data, sr = resample_mono(data, sr, 24000), 24000
+        out = Path(outputPath)
+        tmp = out.with_suffix(out.suffix + ".part")
+        sf.write(tmp, data, sr, format="OGG", subtype="OPUS")
+        tmp.replace(out)
+        return {"bytes": out.stat().st_size, "sampleRate": sr}
+
     @server.method("variant.render", task=True)
     def variant_render(ctx: TaskContext, analysisDir: str, speedPct: int, semitones: int) -> dict:  # noqa: N803
         from .variants import render_variant

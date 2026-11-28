@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ChevronRight, Trash2, TrendingUp } from 'lucide-react'
+import { ChevronRight, Headphones, Trash2, TrendingUp } from 'lucide-react'
 import type { SessionSummary } from '@shared/ipc'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -49,6 +49,11 @@ export function ProgressScreen(): React.JSX.Element {
                     {when(s.startedAt)} · pitch {Math.round(s.pitch * 100)}% · timing {Math.round(s.timing * 100)}% · {Math.round(s.scoredSec)} s
                   </span>
                 </span>
+                {s.hasRecording && (
+                  <span title="Has a voice recording" aria-label="Has a voice recording">
+                    <Headphones className="text-muted-foreground size-3.5" />
+                  </span>
+                )}
                 {best.get(s.songId) === s.overall && <span className="bg-on-pitch/15 text-on-pitch rounded-full px-2 py-0.5 text-[10px] font-medium">best</span>}
                 <ChevronRight className="text-muted-foreground size-4" />
               </button>

@@ -220,12 +220,34 @@ export interface SessionSummary {
   timing: number
   coverage: number
   scoredSec: number
+  hasRecording: boolean
 }
 
 export interface SessionDetail extends SessionSummary {
   result: ScoreResult
   settings: SessionSettings
+  recording: RecordingInfo | null
 }
+
+/** A take's voice recording, laid out on the practice timeline (song time ÷ speed). */
+export interface RecordingInfo {
+  file: string
+  format: 'opus' | 'wav'
+  sampleRate: number
+  /** Position of the first recorded sample on the practice timeline, in samples */
+  startSample: number
+  seconds: number
+  bytes: number
+}
+
+export interface RecordingUpload {
+  sampleRate: number
+  startSample: number
+  /** 16-bit mono PCM */
+  pcm: ArrayBuffer
+}
+
+export const recordingUrl = (songId: string, sessionId: string): string => `muzi-media://song/${songId}/session/${sessionId}/voice`
 
 /** Settings persisted in SQLite, with their value types. */
 export interface SettingsMap {
@@ -290,6 +312,9 @@ export const Invoke = {
   sessionsGet: 'sessions:get',
   sessionsTake: 'sessions:take',
   sessionsRemove: 'sessions:remove',
+  sessionsSaveRecording: 'sessions:save-recording',
+  sessionsRecordingStats: 'sessions:recording-stats',
+  sessionsDeleteAllRecordings: 'sessions:delete-all-recordings',
   variantPrepare: 'variant:prepare',
   variantCancel: 'variant:cancel',
 } as const
@@ -354,6 +379,11 @@ export interface MuziApi {
     get(id: string): Promise<SessionDetail | null>
     take(id: string): Promise<SessionTake | null>
     remove(id: string): Promise<void>
+    /** Attaches the take's voice recording (stored locally, compressed to Opus). */
+    saveRecording(id: string, rec: RecordingUpload): Promise<RecordingInfo>
+    recordingStats(): Promise<{ count: number; bytes: number }>
+    /** Deletes every voice recording; scores and pitch lines are kept. Returns how many. */
+    deleteAllRecordings(): Promise<number>
   }
   variants: {
     /**
