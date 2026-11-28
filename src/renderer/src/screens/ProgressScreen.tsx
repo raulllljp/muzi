@@ -8,7 +8,7 @@ import { navigation, reportSelection } from '@/state/navigation'
 
 const when = (ms: number): string => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-/** Session history (trends and attempt comparison arrive in Phase 7). */
+/** Session history: every scored take, with personal bests marked. */
 export function ProgressScreen(): React.JSX.Element {
   const [sessions, setSessions] = useState<SessionSummary[] | null>(null)
   const [toDelete, setToDelete] = useState<SessionSummary | null>(null)
@@ -22,7 +22,7 @@ export function ProgressScreen(): React.JSX.Element {
     <div className="h-full overflow-y-auto px-8 pt-5 pb-32">
       <div className="mx-auto max-w-3xl">
         <h1 className="text-2xl font-semibold tracking-tight">Progress</h1>
-        <p className="text-muted-foreground mt-1 text-sm">Every scored take, newest first. Trends and side-by-side comparisons are coming next.</p>
+        <p className="text-muted-foreground mt-1 text-sm">Every scored take, newest first. Open one to see its full report.</p>
         {sessions && sessions.length === 0 && (
           <div className="text-muted-foreground mt-16 flex flex-col items-center gap-2 text-sm">
             <TrendingUp className="size-6" />

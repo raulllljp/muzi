@@ -17,10 +17,10 @@ Approved on 2026-11-28. This file is the source of truth for requirements. Chang
 | Mix | Separate volume for original vocal and instrumental |
 | Hardware | Bluetooth headphones for output, USB/wired mic for input. No live monitoring in v1. |
 | Recording | Opt-in per session, local only |
-| Practice controls | Section loop (Phase 4); slow-down, key change, count-in/metronome (Phase 7) |
+| Practice controls | Section loop (Phase 4); slow-down and key change (Phase 7). Count-in/metronome dropped (2026-11-29) |
 | Scoring | Strict and fixed: ±25 cents, with a secondary "within ±50¢" figure |
 | Feedback | Plain language with specific times and numbers |
-| Progress | Compare attempts; score trends |
+| Progress | Session history with personal bests (attempt comparison and trend charts dropped, 2026-11-29) |
 | Design | Deep indigo + violet/cyan accents; dark and light themes (dark polished first); expressive motion; floating dock |
 | Workflow | Core loop first; approve each screen; 21st.dev components via pasted prompts and connector search |
 
@@ -67,7 +67,7 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 | 4. Studio core | Mic capture, live pitch, calibration, Canvas graph, mix, loop | ✅ Done — reviewed by you singing |
 | 5. Scoring & Report | Scoring, report, difficult sections, feedback | ✅ Done — reviewed by you singing |
 | 6. Visual pass | Screen-by-screen 21st.dev integration with approval | ⏳ |
-| 7. Practice extras | Slow-down, key change, count-in, recording, comparison, trends | 🔄 Speed + key, recording & replay done (reviewed by you); comparison/trends and count-in pending |
+| 7. Practice extras | Slow-down, key change, recording & replay | ✅ Done (reviewed by you). Comparison/trends and count-in/metronome dropped by your decision |
 | 8. Validation | Profiling, varied songs, error handling | ⏳ |
 | 9. Packaging | Windows installer with Python runtime, models, FFmpeg | ⏳ |
 
@@ -140,6 +140,7 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
 - 2026-11-29 — **The Studio will play the separated stems, not the original file.** Stems and pitch come from the same FFmpeg decode, so they are sample-aligned; MP3 decoders can disagree on encoder delay by ~25 ms.
 - 2026-11-29 — **Distribution changed (your decision):** from personal/portfolio to **free sharing with friends / public, as open source under GPL-3.0**. Consequences: Rubber Band (GPL) approved for speed/key; an open-source licences page is needed; non-NVIDIA PCs must work (CPU fallback, "Fast" default there); installer approach revisited in Phase 9; unsigned installer shows a SmartScreen warning (accepted for now).
 - 2026-11-29 — **Scoring made lenient (your decision, replaces "strict ±25 c fixed"):** real singing against a reference is never exact, so full pitch credit within ±40 c (green zone), partial credit fading to zero at ±120 c, generous timing tolerance. Details under Phase 5.
+- 2026-11-29 — **Scope cut (your decision):** attempt comparison, score-trend charts and count-in/metronome are removed from the plan. Progress keeps the session list with personal bests; the report keeps "last time" and "personal best". Phase 7 is complete.
 - 2026-11-29 — **Speed/key via Rubber Band's official CLI, not the `pylibrb` binding:** the CLI is from the authors, signed, GPL v2+, and running it as a separate program keeps licensing simple. Rendered offline per combination and cached rather than real-time, for quality.
 - 2026-11-29 — **The Studio clock shows song time at any speed**, so timestamps (loops, phrases, "Loop it", reports) are the same whatever speed you practise at.
 - 2026-11-29 — **Scoring runs on the UI thread, not a Web Worker:** a full 6.5-minute song scores in ~100 ms, once per take.
