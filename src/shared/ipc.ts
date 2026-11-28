@@ -50,6 +50,50 @@ export interface TaskResult<T = unknown> {
   error?: string
 }
 
+// ---------------------------------------------------------------------------
+// Library
+// ---------------------------------------------------------------------------
+
+export const SUPPORTED_AUDIO_EXTENSIONS = ['mp3', 'wav', 'flac', 'm4a'] as const
+export type AudioFormat = (typeof SUPPORTED_AUDIO_EXTENSIONS)[number]
+export const MAX_IMPORT_BYTES = 300 * 1024 * 1024
+
+export type AnalysisStatus = 'none' | 'queued' | 'running' | 'done' | 'failed'
+
+export interface Song {
+  id: string
+  title: string
+  artist: string | null
+  album: string | null
+  durationSec: number
+  format: AudioFormat
+  codec: string | null
+  sampleRate: number | null
+  channels: number | null
+  fileSize: number
+  originalName: string
+  hasArtwork: boolean
+  importedAt: number
+  lastPlayedAt: number | null
+  analysisStatus: AnalysisStatus
+}
+
+export type ImportOutcome =
+  | { status: 'imported'; fileName: string; song: Song }
+  | { status: 'duplicate'; fileName: string; song: Song }
+  | { status: 'failed'; fileName: string; reason: string }
+
+export interface ImportProgress {
+  index: number
+  total: number
+  fileName: string
+  stage: 'checking' | 'copying' | 'reading tags' | 'done'
+}
+
+/** URL the renderer uses to load a song's audio or artwork (served by main, library files only). */
+export const mediaUrl = (songId: string, kind: 'audio' | 'cover'): string =>
+  `muzi-media://song/${songId}/${kind}`
+
 /** Settings persisted in SQLite, with their value types. */
 export interface SettingsMap {
   'appearance.theme': ThemeMode
@@ -71,6 +115,11 @@ export const Invoke = {
   engineRestart: 'engine:restart',
   engineDemoTask: 'engine:demo-task',
   engineCancel: 'engine:cancel',
+  libraryList: 'library:list',
+  libraryImportDialog: 'library:import-dialog',
+  libraryImportPaths: 'library:import-paths',
+  libraryRemove: 'library:remove',
+  libraryMarkPlayed: 'library:mark-played',
 } as const
 
 /** Event channels (main → renderer, via webContents.send). */
@@ -78,6 +127,8 @@ export const Events = {
   engineStatus: 'engine:status-changed',
   taskProgress: 'engine:task-progress',
   themeResolved: 'theme:resolved',
+  importProgress: 'library:import-progress',
+  libraryChanged: 'library:changed',
 } as const
 
 /** The API exposed to the renderer as `window.muzi`. */
@@ -103,5 +154,20 @@ export interface MuziApi {
     cancel(taskId: string): Promise<boolean>
     onStatus(cb: (status: EngineStatus) => void): () => void
     onProgress(cb: (progress: TaskProgress) => void): () => void
+  }
+  library: {
+    list(): Promise<Song[]>
+    /** Opens the native file picker and imports the chosen files. Empty if cancelled. */
+    importWithDialog(): Promise<ImportOutcome[]>
+    /** Imports files dropped onto the window (paths from `files.pathForFile`). */
+    importPaths(paths: string[]): Promise<ImportOutcome[]>
+    remove(songId: string): Promise<void>
+    markPlayed(songId: string): Promise<void>
+    onImportProgress(cb: (p: ImportProgress) => void): () => void
+    onChanged(cb: () => void): () => void
+  }
+  files: {
+    /** Absolute path of a File from a drag-and-drop event ('' if it has none). */
+    pathForFile(file: File): string
   }
 }

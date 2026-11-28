@@ -6,13 +6,27 @@ import { SettingsStore } from './db/settings'
 import { EngineClient } from './engine/engineClient'
 import { resolveEngineLaunch } from './engine/launch'
 import { registerIpc } from './ipc'
+import { Importer } from './library/importer'
+import { LibraryStore } from './library/libraryStore'
+import { LibraryPaths } from './library/paths'
+import { handleMediaProtocol, registerMediaScheme } from './mediaProtocol'
 import { runSmokeTest } from './smokeTest'
 import { configureSessionPermissions, hardenWindow } from './security'
 import { applyTheme, backgroundFor, resolveTheme, titleBarOverlayFor } from './theme'
 
 // Keep user data at %APPDATA%/Muzi regardless of dev or packaged build.
+// The smoke test uses a throwaway folder so it never touches your real library.
+const smokeDir = !app.isPackaged ? process.env['MUZI_SMOKE_TEST'] : undefined
 app.setName('Muzi')
-app.setPath('userData', join(app.getPath('appData'), 'Muzi'))
+app.setPath('userData', smokeDir ? join(smokeDir, 'userdata') : join(app.getPath('appData'), 'Muzi'))
+if (smokeDir) {
+  // Keep rendering even when the test window is covered by other windows,
+  // otherwise Chromium pauses animation frames and screenshots go stale.
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+  app.commandLine.appendSwitch('disable-renderer-backgrounding')
+  app.commandLine.appendSwitch('disable-background-timer-throttling')
+}
+registerMediaScheme()
 
 let mainWindow: BrowserWindow | null = null
 
@@ -36,6 +50,7 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
       webSecurity: true,
       spellcheck: false,
+      backgroundThrottling: !process.env['MUZI_SMOKE_TEST'],
     },
   })
 
@@ -66,9 +81,13 @@ if (!app.requestSingleInstanceLock()) {
     const db = openDatabase(app.getPath('userData'))
     const settings = new SettingsStore(db)
     const engine = new EngineClient(resolveEngineLaunch())
+    const libraryPaths = new LibraryPaths(app.getPath('userData'))
+    const library = new LibraryStore(db)
+    const importer = new Importer(library, libraryPaths)
+    handleMediaProtocol(library, libraryPaths)
 
     nativeTheme.themeSource = settings.get('appearance.theme')
-    registerIpc({ getWindow: () => mainWindow, settings, engine, sqlite: sqliteVersion(db) })
+    registerIpc({ getWindow: () => mainWindow, settings, engine, library, importer, sqlite: sqliteVersion(db) })
 
     nativeTheme.on('updated', () => {
       const resolved = applyTheme(settings.get('appearance.theme'), mainWindow)
@@ -78,8 +97,7 @@ if (!app.requestSingleInstanceLock()) {
     mainWindow = createWindow()
     mainWindow.on('closed', () => (mainWindow = null))
 
-    const smokeDir = process.env['MUZI_SMOKE_TEST']
-    if (smokeDir && !app.isPackaged) {
+    if (smokeDir) {
       const win = mainWindow
       win.webContents.once('did-finish-load', () => void runSmokeTest(win, engine, smokeDir))
     }
@@ -94,7 +112,8 @@ if (!app.requestSingleInstanceLock()) {
       quitting = true
       void engine.stop().finally(() => {
         db.close()
-        app.quit()
+        // app.exit preserves the exit code (the smoke test sets it on failure)
+        app.exit(typeof process.exitCode === 'number' ? process.exitCode : 0)
       })
     })
   })

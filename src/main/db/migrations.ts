@@ -20,4 +20,31 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 2,
+    name: 'songs',
+    sql: `
+      CREATE TABLE songs (
+        id              TEXT PRIMARY KEY,               -- uuid; also the library folder name
+        title           TEXT NOT NULL,
+        artist          TEXT,
+        album           TEXT,
+        duration_sec    REAL NOT NULL,
+        format          TEXT NOT NULL,                  -- file extension: mp3 | wav | flac | m4a
+        codec           TEXT,
+        sample_rate     INTEGER,
+        channels        INTEGER,
+        file_size       INTEGER NOT NULL,
+        sha256          TEXT NOT NULL UNIQUE,           -- duplicate detection + analysis cache key
+        original_name   TEXT NOT NULL,
+        source_path     TEXT NOT NULL,                  -- where it was imported from (informational)
+        artwork_file    TEXT,                           -- e.g. cover.jpg, inside the song folder
+        imported_at     INTEGER NOT NULL,
+        last_played_at  INTEGER,
+        analysis_status TEXT NOT NULL DEFAULT 'none'
+          CHECK (analysis_status IN ('none', 'queued', 'running', 'done', 'failed'))
+      );
+      CREATE INDEX songs_imported_at ON songs (imported_at DESC);
+    `,
+  },
 ]

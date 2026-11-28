@@ -4,6 +4,7 @@ import { Monitor, Moon, RotateCw, Sun, Play, Square } from 'lucide-react'
 import type { AppInfo, EngineInfo, TaskProgress, ThemeMode } from '@shared/ipc'
 import { cn } from '@/lib/utils'
 import { useEngineStatus } from '@/hooks/useEngineStatus'
+import { Button } from '@/components/ui/button'
 
 function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }): React.JSX.Element {
   return (
@@ -12,19 +13,6 @@ function Section({ title, description, children }: { title: string; description:
       <p className="text-muted-foreground mt-0.5 mb-4 text-xs">{description}</p>
       {children}
     </section>
-  )
-}
-
-function Button({ className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>): React.JSX.Element {
-  return (
-    <button
-      type="button"
-      className={cn(
-        'bg-secondary hover:bg-secondary/70 inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-45',
-        className,
-      )}
-      {...props}
-    />
   )
 }
 

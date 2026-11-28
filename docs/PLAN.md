@@ -60,8 +60,8 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 | Phase | Delivers | Status |
 |---|---|---|
 | 0. Discovery | Interview, requirements, plan | ✅ Done |
-| 1. Foundation | Electron/Vite/React/TS/Tailwind/shadcn, secure IPC, design tokens, app shell + dock, Python engine skeleton, SQLite | ✅ Built & verified — awaiting your review |
-| 2. Import & playback | File picker, drag-and-drop, metadata, decoding, library, playback, waveform | ⏳ |
+| 1. Foundation | Electron/Vite/React/TS/Tailwind/shadcn, secure IPC, design tokens, app shell + dock, Python engine skeleton, SQLite | ✅ Done (commit 0009512) |
+| 2. Import & playback | File picker, drag-and-drop, metadata, decoding, library, playback, waveform | ✅ Done — reviewed by you with real songs |
 | 3. Analysis engine | Separation, RMVPE, tonic, confidence, caching, cancel, progress | ⏳ |
 | 4. Studio core | Mic capture, live pitch, calibration, Canvas graph, mix, loop | ⏳ |
 | 5. Scoring & Report | Scoring worker, report, difficult sections, feedback | ⏳ |
@@ -85,10 +85,16 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 
 - **2026-11-28** — Phase 0 approved. Phase 1 started.
 - **2026-11-29** — Phase 1 built: electron-vite 6 / Vite 8 / React 19 / TS 7 / Tailwind 4 scaffold; design tokens (dark + light); secure main/preload with typed IPC allow-list; custom title bar; interim floating dock and aurora background (to be replaced in Phase 6); placeholder screens; working Settings (theme, engine diagnostics, about); SQLite settings store with migrations; Python engine with JSON-RPC, progress and cancellation; dev-only smoke test (`MUZI_SMOKE_TEST=<dir>`).
-  Verified: typecheck clean; 5/5 Vitest; 6/6 pytest (incl. cancel < 1 s); smoke test 14/14 in the real Electron window (bridge exposed, no Node in renderer, engine ready, all 5 screens, dock hidden in Studio, task progress + cancel in 23 ms, theme saved to SQLite, invalid IPC input rejected).
+  Verified (Phase 1): typecheck clean; 5/5 Vitest; 6/6 pytest (incl. cancel < 1 s); smoke test 14/14 in the real Electron window (bridge exposed, no Node in renderer, engine ready, all 5 screens, dock hidden in Studio, task progress + cancel in 23 ms, theme saved to SQLite, invalid IPC input rejected).
+
+- **2026-11-29** — Phase 2 built: songs table (migration 2); importer (extension + magic-byte check, size limit, SHA-256 duplicate detection, tags + artwork via music-metadata, copy into library, cleanup on failure); `muzi-media://` protocol serving library files only; native file picker and window-wide drag-and-drop; Web Audio playback engine (play/pause/seek/restart/volume, sample-accurate clock); canvas waveform with click/drag seek; Library screen (list, search, detail, import progress and results, remove with confirmation). ALAC M4A rejected with a clear message until FFmpeg arrives in Phase 3.
+  Verified (Phase 2): typecheck clean; 18/18 Vitest (importer, sniffing, path safety, peaks); smoke test 24/24 in the real window (import, duplicate, non-audio rejected, waveform drawn, playback clock advances, protocol refuses other paths, removal). User review (2026-11-29): importing real songs, play/pause, ±5 s and restart confirmed working.
 
 ## Decision log
 
 - 2026-11-28 — Screens merged: Analysis into Library; Analytics + History into Progress.
 - 2026-11-28 — Slow-down, key change and count-in moved from v1 core to Phase 7.
 - 2026-11-29 — **SQLite driver: Node's built-in `node:sqlite` instead of `better-sqlite3`.** No prebuilt better-sqlite3 binary exists for Electron 45 and compiling needs Visual Studio C++ tools. `node:sqlite` ships inside Electron (SQLite 3.54), needs no native build or packaging, and has a near-identical synchronous API. Trade-off: still marked experimental in Node 24.
+- 2026-11-29 — **Imported songs are copied into `%APPDATA%/Muzi/library/<id>/`.** The library survives the original being moved, and analysis caches key on the copy. Original files are never modified. ~5–10 MB per song.
+- 2026-11-29 — **Own canvas waveform instead of WaveSurfer.js.** WaveSurfer drives its own playback; Muzi needs a single Web Audio clock that the Studio will sync mic input and the pitch graph to. A ~150-line canvas waveform reads position from that clock directly.
+- 2026-11-29 — **Playback via Web Audio `AudioBuffer`, not `<audio>`.** Whole song decoded in memory for instant seeking and sample-accurate timing (needed in Phase 4).

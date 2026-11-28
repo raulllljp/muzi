@@ -2,6 +2,7 @@ import { app, type BrowserWindow } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { EngineClient } from './engine/engineClient'
+import { writeSineWav } from '../../tests/helpers/wav'
 
 /**
  * Development-only end-to-end smoke test. Enabled with MUZI_SMOKE_TEST=<output dir>.
@@ -70,6 +71,64 @@ export async function runSmokeTest(win: BrowserWindow, engine: EngineClient, out
     // Security: invalid input is rejected by main
     const rejected = await js<boolean>(`window.muzi.settings.set('appearance.theme', 'purple').then(() => false, () => true)`)
     check('security: invalid setting rejected', rejected)
+
+    // ---- Phase 2: library, import, playback --------------------------------
+    await press('2')
+    await shot('library-empty')
+    check('library: empty state shown', await js<boolean>(`document.body.innerText.includes('Add your first song')`))
+
+    const tone = join(outDir, 'Smoke Tone.wav')
+    writeSineWav(tone, { freqHz: 440, seconds: 6, channels: 2 })
+    const imported = await js<{ status: string; song?: { id: string; durationSec: number } }[]>(
+      `window.muzi.library.importPaths([${JSON.stringify(tone)}])`,
+    )
+    const song = imported[0]?.song
+    check('import: WAV imported', imported[0]?.status === 'imported' && Math.abs((song?.durationSec ?? 0) - 6) < 0.05, JSON.stringify(imported[0]?.status))
+    const dup = await js<{ status: string }[]>(`window.muzi.library.importPaths([${JSON.stringify(tone)}])`)
+    check('import: duplicate detected', dup[0]?.status === 'duplicate')
+    const bad = await js<{ status: string; reason?: string }[]>(`window.muzi.library.importPaths(['C:\\\\Windows\\\\win.ini'])`)
+    check('import: non-audio rejected', bad[0]?.status === 'failed', bad[0]?.reason)
+
+    await wait(800)
+    check('library: song listed', await js<boolean>(`document.body.innerText.includes('Smoke Tone')`))
+
+    // Waveform decoded and drawn (canvas has non-transparent pixels)
+    let drawn = 0
+    for (let i = 0; i < 20 && drawn === 0; i++) {
+      await wait(250)
+      drawn = await js<number>(`(() => {
+        const c = document.querySelector('[aria-label="Song position"] canvas')
+        if (!c || !c.width) return 0
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+        let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++
+        return n
+      })()`)
+    }
+    check('playback: audio decoded, waveform drawn', drawn > 1000, `${drawn} px`)
+
+    // Play for ~1.5 s and confirm the clock advanced
+    await js(`document.querySelector('button[aria-label="Play"]').click()`)
+    await wait(1500)
+    const elapsed = await js<string>(`document.querySelector('[data-testid="elapsed"]').textContent`)
+    const pauseShown = await js<boolean>(`!!document.querySelector('button[aria-label="Pause"]')`)
+    check('playback: plays and clock advances', pauseShown && elapsed !== '0:00', elapsed)
+    await shot('library-playing')
+    await js(`document.querySelector('button[aria-label="Pause"]').click()`)
+
+    // Media protocol: valid song served, anything else refused
+    const okFetch = await js<number>(`fetch('muzi-media://song/${song?.id}/audio').then(r => r.status, () => -1)`)
+    const badFetch = await js<number[]>(`Promise.all([
+      fetch('muzi-media://song/../../Windows/win.ini').then(r => r.status, () => -1),
+      fetch('muzi-media://song/${song?.id}/source.wav').then(r => r.status, () => -1),
+      fetch('muzi-media://other/${song?.id}/audio').then(r => r.status, () => -1),
+    ])`)
+    check('protocol: library audio served', okFetch === 200, String(okFetch))
+    check('protocol: other paths refused', badFetch.every((s) => s === 404 || s === -1), JSON.stringify(badFetch))
+
+    // Remove
+    if (song) await js(`window.muzi.library.remove(${JSON.stringify(song.id)})`)
+    const left = await js<unknown[]>(`window.muzi.library.list()`)
+    check('library: song removed', left.length === 0)
   } catch (err) {
     check('smoke test crashed', false, String(err))
   }

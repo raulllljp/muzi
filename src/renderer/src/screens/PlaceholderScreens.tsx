@@ -1,4 +1,4 @@
-import { ArrowLeft, Home, Library, Mic, TrendingUp } from 'lucide-react'
+import { ArrowLeft, Home, Mic, TrendingUp } from 'lucide-react'
 import { PlaceholderScreen } from '@/components/PlaceholderScreen'
 
 export function HomeScreen(): React.JSX.Element {
@@ -6,15 +6,6 @@ export function HomeScreen(): React.JSX.Element {
     <PlaceholderScreen icon={Home} title="Welcome to Muzi" phase="Phase 2 / 6">
       Recent songs, your latest Melody Match score and a quick-start button will live here once songs can be
       imported and sessions scored.
-    </PlaceholderScreen>
-  )
-}
-
-export function LibraryScreen(): React.JSX.Element {
-  return (
-    <PlaceholderScreen icon={Library} title="Library" phase="Phase 2">
-      Import songs with the file picker or drag-and-drop, see artwork and metadata, and follow each song's
-      vocal separation and pitch analysis here.
     </PlaceholderScreen>
   )
 }

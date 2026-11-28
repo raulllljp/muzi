@@ -1,13 +1,18 @@
-import { app, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
 import { randomUUID } from 'node:crypto'
 import {
   Events,
   Invoke,
+  SUPPORTED_AUDIO_EXTENSIONS,
   type AppInfo,
   type EngineInfo,
+  type ImportOutcome,
   type TaskResult,
   type ThemeMode,
 } from '@shared/ipc'
+import type { Importer } from './library/importer'
+import type { LibraryStore } from './library/libraryStore'
+import { isSongId } from './library/paths'
 import type { SettingsStore } from './db/settings'
 import { isSettingKey } from './db/settings'
 import { CANCELLED_CODE, EngineError, type EngineClient } from './engine/engineClient'
@@ -18,6 +23,8 @@ interface Deps {
   getWindow: () => BrowserWindow | null
   settings: SettingsStore
   engine: EngineClient
+  library: LibraryStore
+  importer: Importer
   sqlite: string
 }
 
@@ -36,7 +43,7 @@ function isThemeMode(v: unknown): v is ThemeMode {
   return v === 'dark' || v === 'light' || v === 'system'
 }
 
-export function registerIpc({ getWindow, settings, engine, sqlite }: Deps): void {
+export function registerIpc({ getWindow, settings, engine, library, importer, sqlite }: Deps): void {
   const send = (channel: string, payload: unknown): void => {
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
@@ -97,5 +104,44 @@ export function registerIpc({ getWindow, settings, engine, sqlite }: Deps): void
   handle(Invoke.engineCancel, async (_e, taskId: unknown) => {
     if (typeof taskId !== 'string' || taskId.length > 64) throw new Error('Invalid task id')
     return engine.request<boolean>('task.cancel', { taskId })
+  })
+
+  // -- Library ---------------------------------------------------------------
+  const runImport = async (paths: string[]): Promise<ImportOutcome[]> => {
+    const outcomes = await importer.importMany(paths, (p) => send(Events.importProgress, p))
+    if (outcomes.some((o) => o.status === 'imported')) send(Events.libraryChanged, null)
+    return outcomes
+  }
+
+  handle(Invoke.libraryList, () => library.list())
+
+  handle(Invoke.libraryImportDialog, async () => {
+    const win = getWindow()
+    const options: OpenDialogOptions = {
+      title: 'Import songs',
+      buttonLabel: 'Import',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Audio', extensions: [...SUPPORTED_AUDIO_EXTENSIONS] }],
+    }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    return result.canceled ? [] : runImport(result.filePaths)
+  })
+
+  handle(Invoke.libraryImportPaths, (_e, paths: unknown) => {
+    if (!Array.isArray(paths) || paths.length > 200 || !paths.every((p) => typeof p === 'string' && p.length < 1024)) {
+      throw new Error('Invalid file list')
+    }
+    return runImport(paths)
+  })
+
+  handle(Invoke.libraryRemove, async (_e, songId: unknown) => {
+    if (!isSongId(songId)) throw new Error('Invalid song id')
+    await importer.remove(songId)
+    send(Events.libraryChanged, null)
+  })
+
+  handle(Invoke.libraryMarkPlayed, (_e, songId: unknown) => {
+    if (!isSongId(songId)) throw new Error('Invalid song id')
+    library.markPlayed(songId)
   })
 }

@@ -4,7 +4,9 @@ import { SCREENS, type ScreenId } from './screens'
 import { TitleBar } from '@/components/shell/TitleBar'
 import { Dock } from '@/components/shell/Dock'
 import { AuroraBackground } from '@/components/shell/AuroraBackground'
-import { HomeScreen, LibraryScreen, ProgressScreen, StudioScreen } from '@/screens/PlaceholderScreens'
+import { DropImport } from '@/components/shell/DropImport'
+import { HomeScreen, ProgressScreen, StudioScreen } from '@/screens/PlaceholderScreens'
+import { LibraryScreen } from '@/screens/LibraryScreen'
 import { SettingsScreen } from '@/screens/SettingsScreen'
 import { useTheme } from '@/hooks/useTheme'
 
@@ -39,11 +41,13 @@ export function App(): React.JSX.Element {
   }, [navigate, screen])
 
   const title = SCREENS.find((s) => s.id === screen)?.label ?? ''
+  const goToLibrary = useCallback(() => navigate('library'), [navigate])
 
   return (
     <div className="relative flex h-full flex-col">
       <AuroraBackground calm={inStudio} />
       <TitleBar title={title} />
+      <DropImport enabled={!inStudio} onImported={goToLibrary} />
 
       <main className="relative min-h-0 flex-1">
         <AnimatePresence mode="wait">

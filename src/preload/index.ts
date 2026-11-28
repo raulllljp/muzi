@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import { Events, Invoke, type MuziApi } from '@shared/ipc'
 
 /** Subscribe to a main→renderer event; returns an unsubscribe function. */
@@ -29,6 +29,20 @@ const api: MuziApi = {
     cancel: (taskId) => ipcRenderer.invoke(Invoke.engineCancel, taskId),
     onStatus: (cb) => subscribe(Events.engineStatus, cb),
     onProgress: (cb) => subscribe(Events.taskProgress, cb),
+  },
+  library: {
+    list: () => ipcRenderer.invoke(Invoke.libraryList),
+    importWithDialog: () => ipcRenderer.invoke(Invoke.libraryImportDialog),
+    importPaths: (paths) => ipcRenderer.invoke(Invoke.libraryImportPaths, paths),
+    remove: (songId) => ipcRenderer.invoke(Invoke.libraryRemove, songId),
+    markPlayed: (songId) => ipcRenderer.invoke(Invoke.libraryMarkPlayed, songId),
+    onImportProgress: (cb) => subscribe(Events.importProgress, cb),
+    onChanged: (cb) => subscribe(Events.libraryChanged, () => cb()),
+  },
+  files: {
+    // Since Electron 32, File.path is gone; webUtils is the supported way to
+    // get the path of a dropped file. It only works for real dropped files.
+    pathForFile: (file) => webUtils.getPathForFile(file),
   },
 }
 
