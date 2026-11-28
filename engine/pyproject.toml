@@ -1,0 +1,17 @@
+[project]
+name = "muzi-engine"
+version = "0.1.0"
+description = "Muzi's local audio analysis engine (vocal separation, pitch extraction)."
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+# Use a uv-managed CPython so the engine never depends on whatever Python is on PATH.
+python-preference = "only-managed"
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

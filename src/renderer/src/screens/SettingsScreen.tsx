@@ -1,0 +1,187 @@
+import { useEffect, useRef, useState } from 'react'
+import { motion } from 'motion/react'
+import { Monitor, Moon, RotateCw, Sun, Play, Square } from 'lucide-react'
+import type { AppInfo, EngineInfo, TaskProgress, ThemeMode } from '@shared/ipc'
+import { cn } from '@/lib/utils'
+import { useEngineStatus } from '@/hooks/useEngineStatus'
+
+function Section({ title, description, children }: { title: string; description: string; children: React.ReactNode }): React.JSX.Element {
+  return (
+    <section className="bg-card/70 rounded-xl border p-5 backdrop-blur-md">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      <p className="text-muted-foreground mt-0.5 mb-4 text-xs">{description}</p>
+      {children}
+    </section>
+  )
+}
+
+function Button({ className, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className={cn(
+        'bg-secondary hover:bg-secondary/70 inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-45',
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+const THEMES: { mode: ThemeMode; label: string; icon: typeof Moon }[] = [
+  { mode: 'dark', label: 'Dark', icon: Moon },
+  { mode: 'light', label: 'Light', icon: Sun },
+  { mode: 'system', label: 'System', icon: Monitor },
+]
+
+function AppearanceSection({ mode, setMode }: { mode: ThemeMode; setMode: (m: ThemeMode) => void }): React.JSX.Element {
+  return (
+    <Section title="Appearance" description="Saved locally. Dark is the primary design; light is fully supported.">
+      <div role="radiogroup" aria-label="Theme" className="bg-muted inline-flex rounded-lg p-1">
+        {THEMES.map(({ mode: m, label, icon: Icon }) => (
+          <button
+            key={m}
+            role="radio"
+            aria-checked={mode === m}
+            type="button"
+            onClick={() => setMode(m)}
+            className={cn(
+              'relative flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium',
+              mode === m ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {mode === m && (
+              <motion.span layoutId="theme-pill" className="bg-card absolute inset-0 rounded-md shadow-sm ring-1 ring-border" />
+            )}
+            <Icon className="relative size-3.5" />
+            <span className="relative">{label}</span>
+          </button>
+        ))}
+      </div>
+    </Section>
+  )
+}
+
+function EngineSection(): React.JSX.Element {
+  const status = useEngineStatus()
+  const [info, setInfo] = useState<EngineInfo | null>(null)
+  const [progress, setProgress] = useState<TaskProgress | null>(null)
+  const [running, setRunning] = useState(false)
+  const [outcome, setOutcome] = useState<string | null>(null)
+  const taskIdRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (status.state === 'ready') void window.muzi.engine.info().then(setInfo).catch(() => setInfo(null))
+    else setInfo(null)
+  }, [status.state])
+
+  useEffect(
+    () =>
+      window.muzi.engine.onProgress((p) => {
+        taskIdRef.current = p.taskId
+        setProgress(p)
+      }),
+    [],
+  )
+
+  async function runDemo(): Promise<void> {
+    setRunning(true)
+    setOutcome(null)
+    setProgress(null)
+    const t0 = performance.now()
+    const r = await window.muzi.engine.runDemoTask(5)
+    const secs = ((performance.now() - t0) / 1000).toFixed(1)
+    setOutcome(r.ok ? `Completed ${r.result?.steps} steps in ${secs}s` : r.cancelled ? `Cancelled after ${secs}s` : `Failed: ${r.error}`)
+    setRunning(false)
+    taskIdRef.current = null
+  }
+
+  return (
+    <Section
+      title="Audio engine"
+      description="The local Python process that will separate vocals and extract pitch. Nothing leaves your computer."
+    >
+      <dl className="mb-4 grid grid-cols-[120px_1fr] gap-y-1.5 text-xs">
+        <dt className="text-muted-foreground">Status</dt>
+        <dd className="font-medium">
+          {status.state}
+          {status.detail && <span className="text-muted-foreground ml-2 font-normal">{status.detail}</span>}
+        </dd>
+        <dt className="text-muted-foreground">Python</dt>
+        <dd className="font-mono">{info?.python ?? '—'}</dd>
+        <dt className="text-muted-foreground">Engine</dt>
+        <dd className="font-mono">{info ? `v${info.engineVersion} · ${info.platform}` : '—'}</dd>
+      </dl>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button onClick={() => void runDemo()} disabled={running || status.state !== 'ready'}>
+          <Play className="size-3.5" /> Run 5 s test task
+        </Button>
+        <Button
+          onClick={() => taskIdRef.current && void window.muzi.engine.cancel(taskIdRef.current)}
+          disabled={!running}
+        >
+          <Square className="size-3.5" /> Cancel
+        </Button>
+        <Button onClick={() => void window.muzi.engine.restart()}>
+          <RotateCw className="size-3.5" /> Restart engine
+        </Button>
+      </div>
+
+      {running && (
+        <div className="mt-4 space-y-1.5">
+          <div className="bg-muted h-1.5 overflow-hidden rounded-full">
+            <motion.div
+              className="h-full rounded-full bg-[linear-gradient(90deg,var(--primary),var(--accent))]"
+              animate={{ width: `${Math.round((progress?.fraction ?? 0) * 100)}%` }}
+              transition={{ ease: 'easeOut', duration: 0.2 }}
+            />
+          </div>
+          <p className="text-muted-foreground font-mono text-[11px]">
+            {progress ? `${progress.stage} · ${Math.round(progress.fraction * 100)}%` : 'starting…'}
+          </p>
+        </div>
+      )}
+      {outcome && <p className="mt-2 text-xs">{outcome}</p>}
+    </Section>
+  )
+}
+
+function AboutSection(): React.JSX.Element {
+  const [info, setInfo] = useState<AppInfo | null>(null)
+  useEffect(() => void window.muzi.app.info().then(setInfo), [])
+  const rows: [string, string | undefined][] = [
+    ['Muzi', info?.version],
+    ['Electron', info?.electron],
+    ['Chromium', info?.chrome],
+    ['Node', info?.node],
+    ['SQLite', info?.sqlite],
+    ['Platform', info?.platform],
+    ['Data folder', info?.dataDir],
+  ]
+  return (
+    <Section title="About" description="Versions and where Muzi keeps your data.">
+      <dl className="grid grid-cols-[120px_1fr] gap-y-1.5 text-xs">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-muted-foreground">{k}</dt>
+            <dd className="font-mono break-all select-text">{v ?? '—'}</dd>
+          </div>
+        ))}
+      </dl>
+    </Section>
+  )
+}
+
+export function SettingsScreen({ mode, setMode }: { mode: ThemeMode; setMode: (m: ThemeMode) => void }): React.JSX.Element {
+  return (
+    <div className="h-full overflow-y-auto px-8 pt-6 pb-32">
+      <div className="mx-auto max-w-2xl space-y-4">
+        <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+        <AppearanceSection mode={mode} setMode={setMode} />
+        <EngineSection />
+        <AboutSection />
+      </div>
+    </div>
+  )
+}

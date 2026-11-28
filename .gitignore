@@ -1,0 +1,25 @@
+node_modules/
+out/
+dist/
+release/
+*.log
+.DS_Store
+Thumbs.db
+
+# Python engine
+engine/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local data, models and media never go in git
+engine/models/
+*.wav
+*.mp3
+*.flac
+*.m4a
+
+# Local settings
+.env
+.env.*
+.claude/settings.local.json

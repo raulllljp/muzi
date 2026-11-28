@@ -1,0 +1,94 @@
+# Muzi — Living Project Plan
+
+Muzi is an offline Windows desktop singing coach. It separates the vocals from a song you own, extracts the singer's pitch contour, and scrolls it past a playhead while your live microphone pitch is drawn on top. After each run it produces a transparent **Melody Match** score with specific feedback.
+
+Approved on 2026-11-28. This file is the source of truth for requirements. Changes to approved items are logged in the Decision log at the bottom.
+
+## Requirements (approved)
+
+| Area | Decision |
+|---|---|
+| Audience | Beginners; personal / portfolio use |
+| Feel | Expressive, atmospheric app shell around a calm, precise Studio. No XP or badges; personal bests are marked. |
+| Music | Pop/rock (English), Bollywood, Indian classical. Solo singers only. |
+| Graph | Smooth reference contour over faint note lanes, user contour as a second line. Axis switches between Western notes and Sargam (relative to the detected tonic). |
+| Octaves | Setting; octave-independent by default, strict mode available |
+| Scored | Pitch, timing/rhythm, coverage. Lyrics postponed. |
+| Mix | Separate volume for original vocal and instrumental |
+| Hardware | Bluetooth headphones for output, USB/wired mic for input. No live monitoring in v1. |
+| Recording | Opt-in per session, local only |
+| Practice controls | Section loop (Phase 4); slow-down, key change, count-in/metronome (Phase 7) |
+| Scoring | Strict and fixed: ±25 cents, with a secondary "within ±50¢" figure |
+| Feedback | Plain language with specific times and numbers |
+| Progress | Compare attempts; score trends |
+| Design | Deep indigo + violet/cyan accents; dark and light themes (dark polished first); expressive motion; floating dock |
+| Workflow | Core loop first; approve each screen; 21st.dev components via pasted prompts and connector search |
+
+## Architecture
+
+```
+Renderer (React + TS + Tailwind + shadcn/ui + Motion)
+  ├─ Studio graph: Canvas + requestAnimationFrame, fed from buffers (no React state per frame)
+  ├─ Web Audio: playback and mic share one AudioContext clock
+  │    └─ AudioWorklet: live YIN/MPM pitch detection (~10 ms hop)
+  └─ Scoring Web Worker (pure TypeScript, unit-tested)
+        ▲ contextBridge with a fixed allow-list of IPC channels
+Main process: SQLite (built-in node:sqlite), file access, Python engine supervisor
+        ▲ JSON-RPC 2.0 over stdio (newline-delimited JSON)
+Python engine (uv-managed Python 3.12): FFmpeg decode → separation → RMVPE pitch → tonic → confidence → cache
+```
+
+- Separation candidates: Demucs `htdemucs_ft` vs Mel-RoFormer (benchmarked in Phase 3).
+- Reference pitch: RMVPE; fallbacks torchcrepe / pYIN.
+- Bluetooth delay: one-time "sing on the clicks" calibration per output device.
+- Data: `%APPDATA%/Muzi/` (database `muzi.db`, per-song folders for stems and pitch data).
+
+## Screens
+
+Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a panel inside Library. Report opens after a session and from Progress. Progress combines analytics and history. The dock hides in the Studio.
+
+## Scoring (Melody Match)
+
+1. 10 ms frames; discard unreliable reference frames and silent / low-confidence user frames.
+2. Remove the calibrated delay, then constrained DTW (±300 ms band). Path deviation → **Timing**.
+3. Error in cents `e = 1200·log2(f_user/f_ref)`; octave-free mode folds into ±600. Both contours smoothed over ~120 ms so vibrato centre counts.
+4. Per-frame credit: 1 within tolerance, linear to 0 at 2× tolerance.
+5. **Overall = 0.55·Pitch + 0.25·Timing + 0.20·Coverage.**
+
+## Roadmap
+
+| Phase | Delivers | Status |
+|---|---|---|
+| 0. Discovery | Interview, requirements, plan | ✅ Done |
+| 1. Foundation | Electron/Vite/React/TS/Tailwind/shadcn, secure IPC, design tokens, app shell + dock, Python engine skeleton, SQLite | ✅ Built & verified — awaiting your review |
+| 2. Import & playback | File picker, drag-and-drop, metadata, decoding, library, playback, waveform | ⏳ |
+| 3. Analysis engine | Separation, RMVPE, tonic, confidence, caching, cancel, progress | ⏳ |
+| 4. Studio core | Mic capture, live pitch, calibration, Canvas graph, mix, loop | ⏳ |
+| 5. Scoring & Report | Scoring worker, report, difficult sections, feedback | ⏳ |
+| 6. Visual pass | Screen-by-screen 21st.dev integration with approval | ⏳ |
+| 7. Practice extras | Slow-down, key change, count-in, recording, comparison, trends | ⏳ |
+| 8. Validation | Profiling, varied songs, error handling | ⏳ |
+| 9. Packaging | Windows installer with Python runtime, models, FFmpeg | ⏳ |
+
+## Open decisions (deferred to their phase)
+
+- Installer: full offline (~3 GB, CUDA) vs CPU-only vs first-run download — decide in Phase 9 (current lean: full offline).
+- Rubber Band (GPL) vs SoundTouch (LGPL) for slow-down / key change — decide in Phase 7.
+
+## Known risks
+
+- Vocal separation on dense Bollywood mixes with chorus parts.
+- Tonic detection on songs that modulate.
+- Bluetooth delay drift during long sessions.
+
+## Progress log
+
+- **2026-11-28** — Phase 0 approved. Phase 1 started.
+- **2026-11-29** — Phase 1 built: electron-vite 6 / Vite 8 / React 19 / TS 7 / Tailwind 4 scaffold; design tokens (dark + light); secure main/preload with typed IPC allow-list; custom title bar; interim floating dock and aurora background (to be replaced in Phase 6); placeholder screens; working Settings (theme, engine diagnostics, about); SQLite settings store with migrations; Python engine with JSON-RPC, progress and cancellation; dev-only smoke test (`MUZI_SMOKE_TEST=<dir>`).
+  Verified: typecheck clean; 5/5 Vitest; 6/6 pytest (incl. cancel < 1 s); smoke test 14/14 in the real Electron window (bridge exposed, no Node in renderer, engine ready, all 5 screens, dock hidden in Studio, task progress + cancel in 23 ms, theme saved to SQLite, invalid IPC input rejected).
+
+## Decision log
+
+- 2026-11-28 — Screens merged: Analysis into Library; Analytics + History into Progress.
+- 2026-11-28 — Slow-down, key change and count-in moved from v1 core to Phase 7.
+- 2026-11-29 — **SQLite driver: Node's built-in `node:sqlite` instead of `better-sqlite3`.** No prebuilt better-sqlite3 binary exists for Electron 45 and compiling needs Visual Studio C++ tools. `node:sqlite` ships inside Electron (SQLite 3.54), needs no native build or packaging, and has a near-identical synchronous API. Trade-off: still marked experimental in Node 24.

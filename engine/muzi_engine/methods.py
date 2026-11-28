@@ -1,0 +1,39 @@
+"""RPC methods. Analysis methods (separation, pitch) are added in Phase 3."""
+
+from __future__ import annotations
+
+import platform
+
+from . import __version__
+from .rpc import INVALID_PARAMS, RpcError, Server
+from .tasks import TaskContext
+
+
+def register(server: Server) -> None:
+    @server.method("engine.info")
+    def engine_info() -> dict[str, str]:
+        return {
+            "engineVersion": __version__,
+            "python": platform.python_version(),
+            "platform": f"{platform.system()} {platform.machine()}",
+        }
+
+    @server.method("engine.ping")
+    def ping() -> str:
+        return "pong"
+
+    @server.method("task.cancel", inline=True)
+    def task_cancel(taskId: str) -> bool:  # noqa: N803 - JSON field name
+        return server.tasks.cancel(taskId)
+
+    @server.method("demo.run", task=True)
+    def demo_run(ctx: TaskContext, seconds: float) -> dict[str, int]:
+        """Diagnostic task: reports progress for `seconds`, cancellable at any point."""
+        if not isinstance(seconds, (int, float)) or not 0 < seconds <= 60:
+            raise RpcError(INVALID_PARAMS, "seconds must be in (0, 60]")
+        steps = int(seconds * 20)
+        for i in range(steps):
+            ctx.progress(i / steps, f"step {i + 1} of {steps}")
+            ctx.sleep(seconds / steps)
+        ctx.progress(1.0, "done", force=True)
+        return {"steps": steps}

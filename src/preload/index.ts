@@ -1,0 +1,35 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { Events, Invoke, type MuziApi } from '@shared/ipc'
+
+/** Subscribe to a main→renderer event; returns an unsubscribe function. */
+function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
+  const listener = (_e: IpcRendererEvent, payload: T): void => cb(payload)
+  ipcRenderer.on(channel, listener)
+  return () => ipcRenderer.removeListener(channel, listener)
+}
+
+// Only these functions are visible to the UI. ipcRenderer itself is never exposed.
+const api: MuziApi = {
+  app: {
+    info: () => ipcRenderer.invoke(Invoke.appInfo),
+  },
+  settings: {
+    get: (key) => ipcRenderer.invoke(Invoke.settingsGet, key),
+    set: (key, value) => ipcRenderer.invoke(Invoke.settingsSet, key, value),
+  },
+  theme: {
+    apply: (mode) => ipcRenderer.invoke(Invoke.themeApply, mode),
+    onResolved: (cb) => subscribe(Events.themeResolved, cb),
+  },
+  engine: {
+    status: () => ipcRenderer.invoke(Invoke.engineStatus),
+    info: () => ipcRenderer.invoke(Invoke.engineInfo),
+    restart: () => ipcRenderer.invoke(Invoke.engineRestart),
+    runDemoTask: (seconds) => ipcRenderer.invoke(Invoke.engineDemoTask, seconds),
+    cancel: (taskId) => ipcRenderer.invoke(Invoke.engineCancel, taskId),
+    onStatus: (cb) => subscribe(Events.engineStatus, cb),
+    onProgress: (cb) => subscribe(Events.taskProgress, cb),
+  },
+}
+
+contextBridge.exposeInMainWorld('muzi', api)
