@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { AlertTriangle, ArrowLeft, Library, Settings2, X } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Flag, Library, Settings2, X } from 'lucide-react'
 import { studio } from '@/audio/studio/StudioEngine'
+import { finishTake } from '@/audio/studio/finishTake'
 import { playback } from '@/audio/PlaybackEngine'
 import { Button } from '@/components/ui/button'
 import { CalibrationDialog } from '@/components/studio/CalibrationDialog'
 import { LiveReadout } from '@/components/studio/LiveReadout'
+import { MicCheckDialog } from '@/components/studio/MicCheckDialog'
 import { PitchGraph } from '@/components/studio/PitchGraph'
 import { StudioSettings, type StudioPrefs } from '@/components/studio/StudioSettings'
 import { StudioTransport } from '@/components/studio/StudioTransport'
 import { useLibrary } from '@/hooks/useLibrary'
-import { navigation, studioSelection } from '@/state/navigation'
+import { navigation, reportSelection, studioLoopRequest, studioSelection } from '@/state/navigation'
 
 const DEFAULT_PREFS: StudioPrefs = { inputDeviceId: '', outputDeviceId: '', latencyMs: -1, latencyOutputLabel: '', octaveFree: true, notation: 'western' }
 
@@ -32,6 +34,7 @@ export function StudioScreen({ onExit }: { onExit: () => void }): React.JSX.Elem
   const [prefsLoaded, setPrefsLoaded] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [calibrating, setCalibrating] = useState(false)
+  const [micCheck, setMicCheck] = useState(false)
   const [loopA, setLoopA] = useState<number | null>(null)
   const [outputLabel, setOutputLabel] = useState('')
 
@@ -63,8 +66,41 @@ export function StudioScreen({ onExit }: { onExit: () => void }): React.JSX.Elem
     if (!songId) return
     studioSelection.set(songId)
     setLoopA(null)
-    void studio.load(songId)
+    void studio.load(songId).then(() => {
+      // Opened via "Loop it" in a report: start on that section
+      const req = studioLoopRequest.take(songId)
+      if (req && studio.getSnapshot().songId === songId) studio.setLoop({ start: req.start, end: Math.min(req.end, studio.getSnapshot().durationSec) })
+    })
   }, [songId])
+
+  // Finish & score: save the take as a session and open its report
+  const [finishing, setFinishing] = useState(false)
+  const [finishMsg, setFinishMsg] = useState<string | null>(null)
+  const finish = useCallback(async () => {
+    setFinishing(true)
+    setFinishMsg(null)
+    try {
+      const r = await finishTake(studio)
+      if (r.ok) {
+        reportSelection.set(r.session.id)
+        navigation.go('report')
+      } else setFinishMsg(r.reason)
+    } catch (err) {
+      setFinishMsg(`Could not save this take: ${(err as Error).message}`)
+    } finally {
+      setFinishing(false)
+    }
+  }, [])
+
+  // Song played to the end with enough singing: score it automatically
+  useEffect(() => {
+    studio.onEnded = () => {
+      if (studio.getSnapshot().mic === 'on' && studio.attemptedSec() >= 10) void finish()
+    }
+    return () => {
+      studio.onEnded = null
+    }
+  }, [finish])
 
   // Output device label (for calibration bookkeeping)
   useEffect(() => {
@@ -115,7 +151,7 @@ export function StudioScreen({ onExit }: { onExit: () => void }): React.JSX.Elem
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       const t = e.target as HTMLElement
-      if (t.closest('input, select, textarea') || e.ctrlKey || e.altKey || calibrating) return
+      if (t.closest('input, select, textarea') || e.ctrlKey || e.altKey || calibrating || micCheck) return
       if (e.key === 'Escape' && settingsOpen) {
         e.stopImmediatePropagation()
         setSettingsOpen(false)
@@ -188,8 +224,20 @@ export function StudioScreen({ onExit }: { onExit: () => void }): React.JSX.Elem
           <Button size="sm" variant={settingsOpen ? 'primary' : 'secondary'} onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen}>
             <Settings2 /> Studio settings
           </Button>
+          <Button size="sm" variant="primary" disabled={finishing || snap.status === 'loading'} onClick={() => void finish()} title="Score this take and see your report">
+            <Flag /> {finishing ? 'Scoring…' : 'Finish & score'}
+          </Button>
         </div>
       </header>
+
+      {finishMsg && (
+        <div className="text-muted-foreground flex items-center gap-2 rounded-lg border px-3 py-2 text-xs" role="status" data-testid="finish-msg">
+          <AlertTriangle className="text-user-line size-3.5 shrink-0" /> {finishMsg}
+          <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setFinishMsg(null)} aria-label="Dismiss">
+            <X />
+          </Button>
+        </div>
+      )}
 
       {snap.micError && (
         <div className="border-destructive/40 text-destructive flex items-center gap-2 rounded-lg border px-3 py-2 text-xs" role="alert">
@@ -224,7 +272,7 @@ export function StudioScreen({ onExit }: { onExit: () => void }): React.JSX.Elem
                     <X />
                   </Button>
                 </div>
-                <StudioSettings prefs={prefs} onChange={changePrefs} onCalibrate={() => setCalibrating(true)} micOn={snap.mic === 'on'} />
+                <StudioSettings prefs={prefs} onChange={changePrefs} onCalibrate={() => setCalibrating(true)} onMicCheck={() => setMicCheck(true)} micOn={snap.mic === 'on'} />
               </motion.div>
             )}
           </AnimatePresence>
@@ -244,6 +292,7 @@ export function StudioScreen({ onExit }: { onExit: () => void }): React.JSX.Elem
         onToggleMic={toggleMic}
       />
 
+      <MicCheckDialog open={micCheck} onClose={() => setMicCheck(false)} />
       <CalibrationDialog
         open={calibrating}
         outputLabel={outputLabel}

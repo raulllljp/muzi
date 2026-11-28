@@ -14,6 +14,29 @@ export const navigation = {
   },
 }
 
+/** The session the Report screen shows. */
+let reportId: string | null = null
+export const reportSelection = {
+  get: (): string | null => reportId,
+  set: (id: string | null): void => {
+    reportId = id
+  },
+}
+
+/** A section the Studio should loop when it opens (from "Practise this section"). */
+let loopRequest: { songId: string; start: number; end: number } | null = null
+export const studioLoopRequest = {
+  take: (songId: string): { start: number; end: number } | null => {
+    if (!loopRequest || loopRequest.songId !== songId) return null
+    const { start, end } = loopRequest
+    loopRequest = null
+    return { start, end }
+  },
+  set: (r: { songId: string; start: number; end: number }): void => {
+    loopRequest = r
+  },
+}
+
 /** The song the Studio should open with. */
 let studioSongId: string | null = null
 export const studioSelection = {

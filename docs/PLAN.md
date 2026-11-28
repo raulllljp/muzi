@@ -47,13 +47,14 @@ Python engine (uv-managed Python 3.12): FFmpeg decode → separation → RMVPE p
 
 Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a panel inside Library. Report opens after a session and from Progress. Progress combines analytics and history. The dock hides in the Studio.
 
-## Scoring (Melody Match)
+## Scoring (Melody Match) — as implemented in `src/shared/scoring.ts`
 
-1. 10 ms frames; discard unreliable reference frames and silent / low-confidence user frames.
-2. Remove the calibrated delay, then constrained DTW (±300 ms band). Path deviation → **Timing**.
-3. Error in cents `e = 1200·log2(f_user/f_ref)`; octave-free mode folds into ±600. Both contours smoothed over ~120 ms so vibrato centre counts.
-4. Per-frame credit: 1 within tolerance, linear to 0 at 2× tolerance.
-5. **Overall = 0.55·Pitch + 0.25·Timing + 0.20·Coverage.**
+1. Scored frames (10 ms): attempted (playing + mic on) ∧ reference voiced ∧ reference reliable.
+2. Both contours get a 110 ms rolling median (vibrato centre counts).
+3. Phrases split at pauses > 0.15 s (and at the biggest gap when > 8 s). Each phrase may slide ±0.35 s to align with the singer (instead of full DTW: simpler to explain, same leniency). |lag| → **Timing**: full ≤ 80 ms, zero at 400 ms.
+4. Pitch credit per frame (octave-folded when "any octave counts"): **full within ±40 c, linear to zero at ±120 c** (lenient, your decision).
+5. **Coverage** = singer-voiced frames you sang / scored frames.
+6. **Overall = 0.55·Pitch + 0.25·Timing + 0.20·Coverage.** Feedback sentences are each triggered by a measured value (`src/shared/feedback.ts`).
 
 ## Roadmap
 
@@ -64,7 +65,7 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 | 2. Import & playback | File picker, drag-and-drop, metadata, decoding, library, playback, waveform | ✅ Done — reviewed by you with real songs |
 | 3. Analysis engine | Separation, RMVPE, tonic, confidence, caching, cancel, progress | ✅ Done — reviewed by you on real songs |
 | 4. Studio core | Mic capture, live pitch, calibration, Canvas graph, mix, loop | ✅ Done — reviewed by you singing |
-| 5. Scoring & Report | Scoring worker, report, difficult sections, feedback | ⏳ |
+| 5. Scoring & Report | Scoring, report, difficult sections, feedback | ✅ Done — reviewed by you singing |
 | 6. Visual pass | Screen-by-screen 21st.dev integration with approval | ⏳ |
 | 7. Practice extras | Slow-down, key change, count-in, recording, comparison, trends | ⏳ |
 | 8. Validation | Profiling, varied songs, error handling | ⏳ |
@@ -112,6 +113,11 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
 - **2026-11-29** — Phase 4 built: YIN pitch detector + 16 kHz downsampler (pure TS); AudioWorklet producing a pitch frame every 10 ms stamped with AudioContext time; StudioEngine (vocal + instrumental stems started at one scheduled time on one clock, native A–B looping, separate voice/music gain, output device via setSinkId, raw mic capture with browser processing off, voice frames mapped onto the song timeline using the calibrated latency, octave folding); latency calibration (10 clicks, "ta" onsets, median + consistency checks); scrolling Canvas graph (3 s past / 6 s ahead, eased auto-range, tolerance band, user line green/amber by accuracy, target ring + live dot, off-screen arrows, uncertainty + loop shading, Western/Sargam lanes); live readout (target, you, cents meter, higher/lower/on, octave note, mic level); Studio settings (mic, output, delay ±10 ms, calibrate, notation, any-octave); "Practise in Studio" from the Library.
   Verified (Phase 4): 49/49 Vitest (YIN 82 Hz–988 Hz within 5 c, noise, octave-trap, downsampler; timeline/loop maths; octave folding; latency estimator recovers 240 ms within 15 ms and rejects sloppy runs); smoke 40/40 with a WAV file as the microphone: live readout follows the melody, and with mic + song started together **82/82 graded readings were "On pitch"** (end-to-end timeline alignment).
   Not verifiable automatically: calibration with real Bluetooth headphones and a real voice.
+  User review (2026-11-29): sang in the Studio; asked for lenient scoring and noted the user line looked fragmented.
+- **2026-11-29** — Phase 5 built: live tracking made less fragmented (YIN threshold 0.20, clarity ≥ 0.65, 40 ms gap bridging), green zone ±40 c; lenient Melody Match scoring with per-phrase alignment, per-phrase scores, note tendencies; plain-language feedback; sessions (migration 4: scores in SQLite, sung line in `library/<id>/sessions/<sid>.json`, validated, cascade-deleted with the song); "Finish & score" plus automatic scoring when the song ends; Report screen (animated score dial, breakdown, aligned take-vs-original graph with phrase strip, feedback, "Loop it" for weak sections, last-time and personal-best comparison, formula footnote); Progress lists sessions.
+  Follow-up after your test (sparse line with vertical spikes): jump filter (a leap > 7 semitones must be confirmed by 3 frames, removes harmonic/noise glitches), all mic channels mixed (some USB mics put the voice on one channel), silence gate −54 → −60 dBFS, and a **Mic check** in Studio settings (level, clear-pitch share, background noise → plain advice). 85/85 Vitest, smoke 47/47.
+  Your review: after lowering the mic input level (Mic check said "too loud", i.e. clipping), the line became much more continuous. Added on request: delete takes from Progress and from the Report (with confirmation). Smoke 49/49.
+  Verified (Phase 5): 75/75 Vitest (simulated singers: perfect ≥ 99, 30 c sharp = full credit, 80 c = half, octave-low folding, 200 ms late, missing half, unattempted/unreliable excluded, wrong notes < 45, weak phrase located; 6.5-min song scored in ~100 ms; feedback texts; session store validation and cascade); smoke 46/46: fake singer's full take auto-scored **100**, feedback shown, session saved, too-short take explained and not saved.
 
 ## Decision log
 
@@ -125,6 +131,7 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
 - 2026-11-29 — **The Studio will play the separated stems, not the original file.** Stems and pitch come from the same FFmpeg decode, so they are sample-aligned; MP3 decoders can disagree on encoder delay by ~25 ms.
 - 2026-11-29 — **Distribution changed (your decision):** from personal/portfolio to **free sharing with friends / public, as open source under GPL-3.0**. Consequences: Rubber Band (GPL) approved for speed/key; an open-source licences page is needed; non-NVIDIA PCs must work (CPU fallback, "Fast" default there); installer approach revisited in Phase 9; unsigned installer shows a SmartScreen warning (accepted for now).
 - 2026-11-29 — **Scoring made lenient (your decision, replaces "strict ±25 c fixed"):** real singing against a reference is never exact, so full pitch credit within ±40 c (green zone), partial credit fading to zero at ±120 c, generous timing tolerance. Details under Phase 5.
+- 2026-11-29 — **Scoring runs on the UI thread, not a Web Worker:** a full 6.5-minute song scores in ~100 ms, once per take.
 - 2026-11-29 — **Order:** Phase 5 (scoring and report) next, then speed (70–100 %) and key (±6 st) via Rubber Band as an early Phase 7 item.
 - 2026-11-29 — **Live pitch: YIN in an AudioWorklet at 16 kHz**, not the Python engine. Runs on the audio thread with no IPC hop, shares the playback clock, ~10 ms resolution; RMVPE (offline) stays the reference.
 - 2026-11-29 — **Mic opened raw** (echo cancellation, noise suppression and auto-gain off): call-style processing distorts pitch and level. Works because you use headphones.

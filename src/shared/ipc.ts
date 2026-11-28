@@ -7,6 +7,8 @@
  * be reached from the UI.
  */
 
+import type { ScoreResult } from './scoring'
+
 export type ThemeMode = 'dark' | 'light' | 'system'
 export type ResolvedTheme = 'dark' | 'light'
 
@@ -150,6 +152,54 @@ export type MediaKind = 'audio' | 'cover' | 'vocals' | 'instrumental' | 'pitch'
 /** URL the renderer uses to load a song's files (served by main, library files only). */
 export const mediaUrl = (songId: string, kind: MediaKind): string => `muzi-media://song/${songId}/${kind}`
 
+// ---------------------------------------------------------------------------
+// Practice sessions
+// ---------------------------------------------------------------------------
+
+export interface SessionSettings {
+  latencyMs: number
+  octaveFree: boolean
+  toleranceCents: number
+  zeroCreditCents: number
+}
+
+export interface SessionTake {
+  hopSec: number
+  /** Frame index of midi[0] on the song's 10 ms grid */
+  startFrame: number
+  /** The singer's raw pitch per frame (MIDI), null = silent */
+  midi: (number | null)[]
+  /** 1 where the frame was attempted (playing with the mic on) */
+  attempted: (0 | 1)[]
+}
+
+export interface SessionSaveRequest {
+  songId: string
+  startedAt: number
+  endedAt: number
+  result: ScoreResult
+  settings: SessionSettings
+  take: SessionTake
+}
+
+export interface SessionSummary {
+  id: string
+  songId: string
+  songTitle: string
+  startedAt: number
+  endedAt: number
+  overall: number
+  pitch: number
+  timing: number
+  coverage: number
+  scoredSec: number
+}
+
+export interface SessionDetail extends SessionSummary {
+  result: ScoreResult
+  settings: SessionSettings
+}
+
 /** Settings persisted in SQLite, with their value types. */
 export interface SettingsMap {
   'appearance.theme': ThemeMode
@@ -181,8 +231,13 @@ export const SETTING_DEFAULTS: SettingsMap = {
   'studio.musicVolume': 0.9,
 }
 
-/** Fixed scoring tolerance agreed in the plan (strict), in cents. */
-export const PITCH_TOLERANCE_CENTS = 25
+/**
+ * "On pitch" zone in cents: full credit in scoring and green in the Studio.
+ * Lenient by design (your decision, 2026-11-29): real singing is never exact.
+ */
+export const PITCH_TOLERANCE_CENTS = 40
+/** Beyond this many cents a frame earns no pitch credit (credit fades linearly from the tolerance). */
+export const PITCH_ZERO_CREDIT_CENTS = 120
 
 /** Request/response channels (renderer → main, via ipcRenderer.invoke). */
 export const Invoke = {
@@ -203,6 +258,11 @@ export const Invoke = {
   analysisStart: 'analysis:start',
   analysisCancel: 'analysis:cancel',
   analysisGet: 'analysis:get',
+  sessionsSave: 'sessions:save',
+  sessionsList: 'sessions:list',
+  sessionsGet: 'sessions:get',
+  sessionsTake: 'sessions:take',
+  sessionsRemove: 'sessions:remove',
 } as const
 
 /** Event channels (main → renderer, via webContents.send). */
@@ -256,6 +316,14 @@ export interface MuziApi {
     cancel(songId: string): Promise<void>
     get(songId: string): Promise<AnalysisSummary | null>
     onProgress(cb: (p: AnalysisProgress) => void): () => void
+  }
+  sessions: {
+    save(req: SessionSaveRequest): Promise<SessionSummary>
+    /** Newest first; all songs when songId is omitted */
+    list(songId?: string): Promise<SessionSummary[]>
+    get(id: string): Promise<SessionDetail | null>
+    take(id: string): Promise<SessionTake | null>
+    remove(id: string): Promise<void>
   }
   files: {
     /** Absolute path of a File from a drag-and-drop event ('' if it has none). */

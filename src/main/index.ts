@@ -8,6 +8,7 @@ import { SettingsStore } from './db/settings'
 import { EngineClient } from './engine/engineClient'
 import { resolveEngineLaunch } from './engine/launch'
 import { AnalysisService } from './analysis/analysisService'
+import { SessionStore } from './sessions/sessionStore'
 import { registerIpc } from './ipc'
 import { Importer } from './library/importer'
 import { LibraryStore } from './library/libraryStore'
@@ -108,7 +109,8 @@ if (!app.requestSingleInstanceLock()) {
     analysis.recover()
 
     nativeTheme.themeSource = settings.get('appearance.theme')
-    registerIpc({ getWindow: () => mainWindow, settings, engine, library, importer, analysis, sqlite: sqliteVersion(db) })
+    const sessions = new SessionStore(db, libraryPaths)
+    registerIpc({ getWindow: () => mainWindow, settings, engine, library, importer, analysis, sessions, sqlite: sqliteVersion(db) })
 
     nativeTheme.on('updated', () => {
       const resolved = applyTheme(settings.get('appearance.theme'), mainWindow)

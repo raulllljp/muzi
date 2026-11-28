@@ -1,6 +1,7 @@
 import { Home, Library, Mic, TrendingUp, Settings, type LucideIcon } from 'lucide-react'
 
-export type ScreenId = 'home' | 'library' | 'studio' | 'progress' | 'settings'
+/** 'report' is reached from the Studio or Progress, not from the dock. */
+export type ScreenId = 'home' | 'library' | 'studio' | 'progress' | 'settings' | 'report'
 
 export interface ScreenDef {
   id: ScreenId

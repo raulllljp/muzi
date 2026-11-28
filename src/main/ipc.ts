@@ -11,6 +11,7 @@ import {
   type ThemeMode,
 } from '@shared/ipc'
 import type { AnalysisService } from './analysis/analysisService'
+import { validateSave, type SessionStore } from './sessions/sessionStore'
 import type { Importer } from './library/importer'
 import type { LibraryStore } from './library/libraryStore'
 import { isSongId } from './library/paths'
@@ -27,6 +28,7 @@ interface Deps {
   library: LibraryStore
   importer: Importer
   analysis: AnalysisService
+  sessions: SessionStore
   sqlite: string
 }
 
@@ -45,7 +47,7 @@ function isThemeMode(v: unknown): v is ThemeMode {
   return v === 'dark' || v === 'light' || v === 'system'
 }
 
-export function registerIpc({ getWindow, settings, engine, library, importer, analysis, sqlite }: Deps): void {
+export function registerIpc({ getWindow, settings, engine, library, importer, analysis, sessions, sqlite }: Deps): void {
   const send = (channel: string, payload: unknown): void => {
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
@@ -163,4 +165,22 @@ export function registerIpc({ getWindow, settings, engine, library, importer, an
     if (!isSongId(songId)) throw new Error('Invalid song id')
     return analysis.get(songId)
   })
+
+  // -- Sessions ----------------------------------------------------------------
+  const sessionId = (id: unknown): string => {
+    if (!isSongId(id)) throw new Error('Invalid session id') // same uuid format
+    return id
+  }
+  handle(Invoke.sessionsSave, (_e, req: unknown) => {
+    validateSave(req)
+    if (!isSongId(req.songId) || !library.get(req.songId)) throw new Error('Song not found')
+    return sessions.save(req)
+  })
+  handle(Invoke.sessionsList, (_e, songId: unknown) => {
+    if (songId !== undefined && !isSongId(songId)) throw new Error('Invalid song id')
+    return sessions.list(songId)
+  })
+  handle(Invoke.sessionsGet, (_e, id: unknown) => sessions.get(sessionId(id)))
+  handle(Invoke.sessionsTake, (_e, id: unknown) => sessions.take(sessionId(id)))
+  handle(Invoke.sessionsRemove, (_e, id: unknown) => sessions.remove(sessionId(id)))
 }

@@ -1,6 +1,7 @@
 import { mediaUrl, PITCH_TOLERANCE_CENTS, type PitchData } from '@shared/ipc'
 import workletUrl from '../pitch/pitchWorklet.ts?worker&url'
 import type { PitchFrame } from '../pitch/pitchWorklet'
+import { JumpFilter } from '../pitch/jumpFilter'
 import { centsBetween, foldToReference, guidance, hzToMidi, refAt, songTimeAt, type Guidance, type Loop, type PlayAnchor } from './timeline'
 
 export type StudioStatus = 'idle' | 'loading' | 'ready' | 'playing' | 'error'
@@ -43,7 +44,7 @@ export interface LiveState {
   lastVoiceAt: number
 }
 
-const CLARITY_MIN = 0.8 // YIN clarity needed to trust a frame
+const CLARITY_MIN = 0.65 // YIN clarity needed to trust a frame (real voices are breathy)
 const START_DELAY = 0.04 // schedule both stems slightly ahead so they start together
 const MIC_PATH_SEC = 0.03 // typical USB/wired microphone input delay
 
@@ -68,12 +69,19 @@ export class StudioEngine {
   private listeners = new Set<() => void>()
   private frameListeners = new Set<(frames: PitchFrame[]) => void>()
   private recent: number[] = [] // last voiced raw MIDI values for a steadier readout
+  private jump = new JumpFilter()
 
   /** Reference contour (MIDI, NaN = unvoiced) and the user's take on the same 10 ms grid. */
   pitch: PitchData | null = null
   ref = new Float32Array(0)
   user = new Float32Array(0)
+  /** 1 where the frame was played while the mic was on (what gets scored) */
+  attempted = new Uint8Array(0)
   hopSec = 0.01
+  /** Wall-clock start of the current take (first attempted frame) */
+  takeStartedAt = 0
+  /** Called when the song plays to its natural end */
+  onEnded: (() => void) | null = null
 
   readonly live: LiveState = {
     heardTime: 0, userMidi: NaN, rawUserMidi: NaN, refMidi: NaN, cents: NaN, octaves: 0,
@@ -162,6 +170,8 @@ export class StudioEngine {
       this.hopSec = pitch.hopSec
       this.ref = Float32Array.from(pitch.midi, (m) => (m == null ? NaN : m))
       this.user = new Float32Array(pitch.frameCount).fill(NaN)
+      this.attempted = new Uint8Array(pitch.frameCount)
+      this.takeStartedAt = 0
       this.update({ status: 'ready', durationSec: Math.min(vocals.duration, music.duration) })
     } catch (err) {
       if (token !== this.loadToken) return
@@ -204,6 +214,7 @@ export class StudioEngine {
       this.offset = pos
     }
     this.recent = []
+    this.jump.reset()
   }
 
   /** Loop a section (A–B). Pass null to stop looping. */
@@ -238,6 +249,15 @@ export class StudioEngine {
   /** Forget the current take (the user's sung line). */
   clearTake(): void {
     this.user.fill(NaN)
+    this.attempted.fill(0)
+    this.takeStartedAt = 0
+  }
+
+  /** Seconds of the song attempted in the current take. */
+  attemptedSec(): number {
+    let n = 0
+    for (let i = 0; i < this.attempted.length; i++) n += this.attempted[i]!
+    return n * this.hopSec
   }
 
   private startSources(at: number): void {
@@ -265,6 +285,7 @@ export class StudioEngine {
       this.anchor = null
       this.offset = this.snap.durationSec
       this.update({ status: 'ready' })
+      this.onEnded?.()
     }
     this.sources = srcs
     this.anchor = { ctxStart: when, songStart: at, loop }
@@ -302,7 +323,8 @@ export class StudioEngine {
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
-          channelCount: 1,
+          // Don't force mono: some USB mics deliver the voice on one channel only;
+          // the worklet mixes every channel it receives.
         },
       })
       const source = ctx.createMediaStreamSource(stream)
@@ -347,15 +369,20 @@ export class StudioEngine {
     for (const f of frames) {
       this.live.level = f.rms
       this.live.clarity = f.clarity
-      const voiced = f.f0 > 0 && f.clarity >= CLARITY_MIN
-      const midi = voiced ? hzToMidi(f.f0) : NaN
+      // Glitch filter: drops 1–2 frame leaps to harmonics or noise
+      const midi = this.jump.push(f.f0 > 0 && f.clarity >= CLARITY_MIN ? hzToMidi(f.f0) : NaN)
+      const voiced = Number.isFinite(midi)
 
       // Place on the song timeline: this voice answers what was heard `lat` earlier
       let songT = NaN
       if (playing && f.t - lat >= this.anchor!.ctxStart) {
         songT = songTimeAt(f.t - lat, this.anchor!)
         const i = Math.round(songT / this.hopSec)
-        if (i >= 0 && i < this.user.length) this.user[i] = midi
+        if (i >= 0 && i < this.user.length) {
+          this.user[i] = midi
+          this.attempted[i] = 1
+          if (!this.takeStartedAt) this.takeStartedAt = Date.now()
+        }
       }
 
       if (!voiced) {

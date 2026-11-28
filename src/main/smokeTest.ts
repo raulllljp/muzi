@@ -199,6 +199,19 @@ export async function runSmokeTest(win: BrowserWindow, engine: EngineClient, out
       const expected = ['C4', 'E4', 'G4', 'D4']
       check('studio: live pitch shows the sung notes', expected.filter((n) => heardNotes.includes(n)).length >= 3, heardNotes.join(' '))
 
+      // Mic check: the fake singer is loud and clear, so the verdict should be good
+      await js(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('Studio settings'))?.click()`)
+      await wait(500)
+      await js(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('Check microphone'))?.click()`)
+      await wait(300)
+      await js(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent === 'Start')?.click()`)
+      await wait(5600)
+      const micResult = await js<string>(`document.querySelector('[data-testid="mic-check-result"]')?.textContent ?? ''`)
+      check('studio: mic check reports a working mic', /microphone is fine/.test(micResult), micResult.slice(0, 120))
+      await js(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent === 'Close')?.click()`)
+      await js(`document.querySelector('button[aria-label="Close settings"]')?.click()`)
+      await wait(400)
+
       // Sync: restart the fake singer and the song together; voice should land on the reference
       const clickBtn = (text: string): Promise<unknown> => js(`[...document.querySelectorAll('button')].find(b => b.textContent.includes(${JSON.stringify(text)}))?.click()`)
       await clickBtn('Mic on')
@@ -230,6 +243,58 @@ export async function runSmokeTest(win: BrowserWindow, engine: EngineClient, out
       await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
       await wait(800)
       check('studio: Esc leaves and dock returns', await js<boolean>(`!!document.querySelector('nav[aria-label="Main navigation"]')`))
+
+      // ---- Phase 5: a full take is scored automatically when the song ends ----
+      await press('3')
+      await wait(2500)
+      await js(`document.querySelector('button[aria-label="Stop looping"]')?.click()`)
+      await clickBtn('Mic on') // restart the fake singer in step with the song
+      await wait(400)
+      await clickBtn('Mic off')
+      await js(`document.querySelector('button[aria-label="Play"]').click()`)
+      let onReport = false
+      for (let i = 0; i < 40 && !onReport; i++) {
+        await wait(500)
+        onReport = await js<boolean>(`!!document.querySelector('[data-testid="report-score"]')`)
+      }
+      check('report: opens automatically when the song ends', onReport)
+      await wait(2200) // let the score count up
+      const score = Number(await js<string>(`document.querySelector('[data-testid="report-score"]')?.textContent ?? '0'`))
+      check('report: accurate singer scores high', score >= 85, String(score))
+      const fbCount = await js<number>(`document.querySelectorAll('[data-testid="report-feedback"] li').length`)
+      check('report: feedback given', fbCount >= 2, `${fbCount} items`)
+      check('report: comparison graph drawn', await js<boolean>(`!!document.querySelector('canvas[aria-label="Your take compared with the original melody"]')`))
+      await shot('report')
+      await js(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('Delete take'))?.click()`)
+      await wait(400)
+      const reportAsks = await js<boolean>(`!!document.querySelector('[role="alertdialog"]')`)
+      await js(`[...document.querySelectorAll('[role="alertdialog"] button')].find(b => b.textContent === 'Cancel')?.click()`)
+      await wait(400)
+      check('report: delete asks for confirmation, cancel keeps the take', reportAsks && (await js<unknown[]>(`window.muzi.sessions.list()`)).length === 1)
+      const list = await js<{ overall: number }[]>(`window.muzi.sessions.list()`)
+      check('progress: session saved', list.length === 1 && list[0]!.overall === score, JSON.stringify(list.map((s) => s.overall)))
+
+      // "Finish & score" with almost nothing sung explains instead of saving
+      await press('3')
+      await wait(2000)
+      await clickBtn('Finish & score')
+      await wait(800)
+      const msg = await js<string>(`document.querySelector('[data-testid="finish-msg"]')?.textContent ?? ''`)
+      check('studio: too-short take explained, not saved', /few seconds/.test(msg) && (await js<unknown[]>(`window.muzi.sessions.list()`)).length === 1, msg.slice(0, 80))
+
+      // Delete a take from Progress (with confirmation)
+      await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+      await wait(600)
+      await press('4')
+      await wait(800)
+      await js(`document.querySelector('[data-testid="session-list"] button[aria-label^="Delete take"]')?.click()`)
+      await wait(400)
+      const asked = await js<boolean>(`!!document.querySelector('[role="alertdialog"]')`)
+      await js(`[...document.querySelectorAll('[role="alertdialog"] button')].find(b => b.textContent === 'Delete')?.click()`)
+      await wait(800)
+      const remaining = await js<unknown[]>(`window.muzi.sessions.list()`)
+      const rows = await js<number>(`document.querySelectorAll('[data-testid="session-list"] li').length`)
+      check('progress: take deleted after confirmation', asked && remaining.length === 0 && rows === 0, `confirm ${asked}, left ${remaining.length}, rows ${rows}`)
     }
   } catch (err) {
     check('smoke test crashed', false, String(err))

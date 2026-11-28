@@ -61,4 +61,25 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    version: 4,
+    name: 'practice sessions',
+    sql: `
+      CREATE TABLE sessions (
+        id            TEXT PRIMARY KEY,
+        song_id       TEXT NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+        started_at    INTEGER NOT NULL,
+        ended_at      INTEGER NOT NULL,
+        overall       INTEGER NOT NULL,       -- Melody Match 0..100
+        pitch         REAL NOT NULL,
+        timing        REAL NOT NULL,
+        coverage      REAL NOT NULL,
+        scored_sec    REAL NOT NULL,
+        result_json   TEXT NOT NULL,          -- full ScoreResult (phrases, notes, …)
+        settings_json TEXT NOT NULL           -- latency, octave mode, tolerances used
+      );
+      CREATE INDEX sessions_song ON sessions (song_id, started_at DESC);
+      CREATE INDEX sessions_time ON sessions (started_at DESC);
+    `,
+  },
 ]

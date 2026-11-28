@@ -30,7 +30,8 @@ export interface YinOptions {
  * `scratch` (length ≥ 2 · (maxLag + 1)) avoids allocations on the audio thread.
  */
 export function yin(frame: Float32Array, opts: YinOptions, scratch?: Float32Array): YinResult {
-  const { sampleRate, minHz = 70, maxHz = 1100, threshold = 0.12 } = opts
+  // 0.20 suits real singing voices (breathy, less periodic than synthetic tones)
+  const { sampleRate, minHz = 70, maxHz = 1100, threshold = 0.2 } = opts
   const maxLag = Math.min(Math.floor(sampleRate / minHz), Math.floor(frame.length / 2))
   const minLag = Math.max(2, Math.floor(sampleRate / maxHz))
   const W = frame.length - maxLag

@@ -32,7 +32,7 @@ const MIN_HZ = 70
 const WINDOW = 512 // 32 ms integration window
 const FRAME = WINDOW + Math.ceil(OUT_RATE / MIN_HZ) // + max lag ≈ 46 ms
 const HOP = 160 // 10 ms
-const SILENCE_RMS = 0.002 // ≈ −54 dBFS
+const SILENCE_RMS = 0.001 // ≈ −60 dBFS (mic auto-gain is off, so quiet mics stay quiet)
 
 class PitchProcessor extends AudioWorkletProcessor {
   private ds = new Downsampler(sampleRate, OUT_RATE)
@@ -43,6 +43,7 @@ class PitchProcessor extends AudioWorkletProcessor {
   private sinceHop = 0
   private t0 = -1 // context time of 16 kHz sample #0
   private batch: PitchFrame[] = []
+  private mix = new Float32Array(128)
 
   constructor() {
     super()
@@ -57,9 +58,20 @@ class PitchProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs: Float32Array[][]): boolean {
-    const ch = inputs[0]?.[0]
-    if (!ch) return true
+    const chans = inputs[0]
+    if (!chans?.length) return true
     if (this.t0 < 0) this.t0 = currentTime
+    // Sum every channel: a voice present on only one channel still comes through
+    let ch = chans[0]!
+    if (chans.length > 1) {
+      if (this.mix.length !== ch.length) this.mix = new Float32Array(ch.length)
+      this.mix.set(ch)
+      for (let c = 1; c < chans.length; c++) {
+        const other = chans[c]!
+        for (let i = 0; i < other.length; i++) this.mix[i]! += other[i]!
+      }
+      ch = this.mix
+    }
 
     this.ds.process(ch, (s) => {
       this.ring[this.write % FRAME] = s

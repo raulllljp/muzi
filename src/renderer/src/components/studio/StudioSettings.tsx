@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Timer } from 'lucide-react'
+import { Mic, Timer } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 interface Device {
@@ -39,11 +39,13 @@ export function StudioSettings({
   prefs,
   onChange,
   onCalibrate,
+  onMicCheck,
   micOn,
 }: {
   prefs: StudioPrefs
   onChange: (p: Partial<StudioPrefs>) => void
   onCalibrate: () => void
+  onMicCheck: () => void
   micOn: boolean
 }): React.JSX.Element {
   const [devices, setDevices] = useState<{ inputs: Device[]; outputs: Device[] }>({ inputs: [], outputs: [] })
@@ -68,6 +70,9 @@ export function StudioSettings({
             </option>
           ))}
         </select>
+        <Button size="sm" className="mt-1.5 w-full" onClick={onMicCheck}>
+          <Mic /> Check microphone
+        </Button>
       </Row>
       <Row label="Headphones / output">
         <select className={selectCls} value={prefs.outputDeviceId} onChange={(e) => onChange({ outputDeviceId: e.target.value })}>

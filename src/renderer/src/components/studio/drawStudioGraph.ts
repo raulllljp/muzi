@@ -129,13 +129,17 @@ export function drawStudioGraph(g: CanvasRenderingContext2D, p: GraphInput): voi
   // User contour (past only), coloured by accuracy against the reference
   const iPlay = Math.min(p.user.length - 1, Math.round(heardTime / hopSec))
   let prev: { x: number; y: number; on: boolean } | null = null
+  let gap = 0
+  const MAX_BRIDGE = 4 // join across up to 40 ms of missed frames
   g.lineWidth = 3
   for (let i = i0; i <= iPlay; i++) {
     let m = p.user[i]!
     if (!Number.isFinite(m)) {
-      prev = null
+      if (++gap > MAX_BRIDGE) prev = null
       continue
     }
+    if (prev && gap > 0 && Math.abs(m - (p.user[i - gap - 1] ?? m)) > 1.5) prev = null // don't bridge a jump
+    gap = 0
     const r = p.ref[i]!
     if (Number.isFinite(r) && p.octaveFree) m = foldToReference(m, r).midi
     const on = Number.isFinite(r) && Math.abs((m - r) * 100) <= PITCH_TOLERANCE_CENTS

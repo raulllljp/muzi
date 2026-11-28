@@ -5,8 +5,10 @@ import { TitleBar } from '@/components/shell/TitleBar'
 import { Dock } from '@/components/shell/Dock'
 import { AuroraBackground } from '@/components/shell/AuroraBackground'
 import { DropImport } from '@/components/shell/DropImport'
-import { HomeScreen, ProgressScreen } from '@/screens/PlaceholderScreens'
+import { HomeScreen } from '@/screens/PlaceholderScreens'
 import { LibraryScreen } from '@/screens/LibraryScreen'
+import { ProgressScreen } from '@/screens/ProgressScreen'
+import { ReportScreen } from '@/screens/ReportScreen'
 import { StudioScreen } from '@/screens/StudioScreen'
 import { navigation } from '@/state/navigation'
 import { SettingsScreen } from '@/screens/SettingsScreen'
@@ -44,7 +46,7 @@ export function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [navigate, screen])
 
-  const title = SCREENS.find((s) => s.id === screen)?.label ?? ''
+  const title = SCREENS.find((s) => s.id === screen)?.label ?? (screen === 'report' ? 'Report' : '')
   const goToLibrary = useCallback(() => navigate('library'), [navigate])
 
   return (
@@ -67,6 +69,7 @@ export function App(): React.JSX.Element {
             {screen === 'library' && <LibraryScreen />}
             {screen === 'studio' && <StudioScreen onExit={() => navigate(lastNonStudio.current)} />}
             {screen === 'progress' && <ProgressScreen />}
+            {screen === 'report' && <ReportScreen />}
             {screen === 'settings' && <SettingsScreen mode={theme.mode} setMode={theme.setMode} />}
           </motion.div>
         </AnimatePresence>
