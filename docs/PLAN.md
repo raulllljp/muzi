@@ -69,7 +69,7 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 | 6. Visual pass | Screen-by-screen 21st.dev integration with approval | ✅ Closed by your decision: shell, Home and Library (animated search, flux progress) done; remaining screens keep their current design |
 | 7. Practice extras | Slow-down, key change, recording & replay | ✅ Done (reviewed by you). Comparison/trends and count-in/metronome dropped by your decision |
 | 8. Validation | Profiling, varied songs, error handling | ⏳ |
-| 9. Packaging | Small Windows installer + first-run setup (GPU/CPU engine, models), GitHub Releases | ✅ Installer built; fresh install + setup reviewed by you on your PC. Next: GitHub repository + release |
+| 9. Packaging | Small Windows installer + first-run setup (GPU/CPU engine, models), GitHub Releases | ✅ Done: v0.1.0 released at github.com/raulllljp/muzi (public, GPL-3.0) |
 
 ## Models and runtime (Phase 3)
 
