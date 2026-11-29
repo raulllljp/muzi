@@ -35,7 +35,9 @@ const median = (xs: number[]): number => {
 export function analyseMicCheck(frames: MicCheckFrame[]): MicCheckResult {
   const levels = frames.map((f) => f.rms).sort((a, b) => a - b)
   const noise = levels[Math.floor(levels.length * 0.1)] ?? 0
-  const gate = Math.max(0.001, noise * 4)
+  // Singing louder than -40 dBFS always counts, even if the singer never paused
+  // (then the quietest frames are the voice itself, not the room).
+  const gate = Math.max(0.001, Math.min(noise * 4, 0.01))
   const sung = frames.filter((f) => f.rms >= gate)
   const noiseDb = Math.round(db(noise))
 

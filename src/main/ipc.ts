@@ -1,5 +1,7 @@
 import { app, dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import {
   Events,
   Invoke,
@@ -20,6 +22,7 @@ import { isSongId } from './library/paths'
 import type { SettingsStore } from './db/settings'
 import { isSettingKey } from './db/settings'
 import { CANCELLED_CODE, EngineError, type EngineClient } from './engine/engineClient'
+import type { SetupService } from './runtime/setupService'
 import { assertTrustedSender } from './security'
 import { applyTheme } from './theme'
 
@@ -32,6 +35,7 @@ interface Deps {
   analysis: AnalysisService
   sessions: SessionStore
   variants: VariantService
+  setup: SetupService
   sqlite: string
 }
 
@@ -50,7 +54,7 @@ function isThemeMode(v: unknown): v is ThemeMode {
   return v === 'dark' || v === 'light' || v === 'system'
 }
 
-export function registerIpc({ getWindow, settings, engine, library, importer, analysis, sessions, variants, sqlite }: Deps): void {
+export function registerIpc({ getWindow, settings, engine, library, importer, analysis, sessions, variants, setup, sqlite }: Deps): void {
   const send = (channel: string, payload: unknown): void => {
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
@@ -68,6 +72,17 @@ export function registerIpc({ getWindow, settings, engine, library, importer, an
     platform: `${process.platform} ${process.arch}`,
     dataDir: app.getPath('userData'),
   }))
+
+  handle(Invoke.appNotices, async () => {
+    const file = app.isPackaged ? join(process.resourcesPath, 'THIRD_PARTY_NOTICES.md') : join(app.getAppPath(), 'THIRD_PARTY_NOTICES.md')
+    return readFile(file, 'utf8').catch(() => 'Notices file not found.')
+  })
+  handle(Invoke.setupStatus, () => setup.status())
+  handle(Invoke.setupStart, (_e, opts: unknown) => {
+    const o = (opts ?? {}) as Record<string, unknown>
+    return setup.start({ includeQuality: o['includeQuality'] === true, forceCpu: o['forceCpu'] === true })
+  })
+  handle(Invoke.setupCancel, () => setup.cancel())
 
   handle(Invoke.settingsGet, (_e, key: unknown) => {
     if (!isSettingKey(key)) throw new Error('Unknown setting')

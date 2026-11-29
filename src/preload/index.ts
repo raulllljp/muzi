@@ -12,6 +12,7 @@ function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
 const api: MuziApi = {
   app: {
     info: () => ipcRenderer.invoke(Invoke.appInfo),
+    notices: () => ipcRenderer.invoke(Invoke.appNotices),
   },
   settings: {
     get: (key) => ipcRenderer.invoke(Invoke.settingsGet, key),
@@ -59,6 +60,12 @@ const api: MuziApi = {
     prepare: (songId, speedPct, semitones) => ipcRenderer.invoke(Invoke.variantPrepare, songId, speedPct, semitones),
     cancel: () => ipcRenderer.invoke(Invoke.variantCancel),
     onProgress: (cb) => subscribe(Events.variantProgress, cb),
+  },
+  setup: {
+    status: () => ipcRenderer.invoke(Invoke.setupStatus),
+    start: (opts) => ipcRenderer.invoke(Invoke.setupStart, opts),
+    cancel: () => ipcRenderer.invoke(Invoke.setupCancel),
+    onStatus: (cb) => subscribe(Events.setupStatus, cb),
   },
   files: {
     // Since Electron 32, File.path is gone; webUtils is the supported way to

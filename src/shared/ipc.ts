@@ -288,9 +288,62 @@ export const PITCH_TOLERANCE_CENTS = 40
 /** Beyond this many cents a frame earns no pitch credit (credit fades linearly from the tolerance). */
 export const PITCH_ZERO_CREDIT_CENTS = 120
 
+// ── First-run setup (installed app only) ──────────────────────────────────
+
+/** Which PyTorch build the engine runs on */
+export type SetupFlavor = 'cu130' | 'cpu'
+
+export interface SetupHardware {
+  flavor: SetupFlavor
+  gpuName: string | null
+  driverVersion: string | null
+  /** Plain-language reason for the choice */
+  reason: string
+}
+
+export type ModelId = 'rmvpe' | 'demucs' | 'melband'
+
+export interface SetupModelInfo {
+  id: ModelId
+  label: string
+  bytes: number
+  /** Optional models can be skipped (the Quality separator) */
+  optional: boolean
+  installed: boolean
+}
+
+export type SetupStepId = 'runtime' | 'models' | 'verify'
+
+export interface SetupStatus {
+  /** 'dev' = running from the repository (setup is done by hand) */
+  mode: 'dev' | 'installed'
+  /** True when the app can't analyse until setup runs */
+  needed: boolean
+  state: 'idle' | 'running' | 'failed' | 'done'
+  hardware: SetupHardware | null
+  installed: { flavor: SetupFlavor; completedAt: string } | null
+  models: SetupModelInfo[]
+  /** Approximate download size of the runtime for the detected hardware */
+  runtimeBytes: number
+  step: SetupStepId | null
+  /** 0..1 over the whole setup */
+  fraction: number
+  detail: string | null
+  error: string | null
+  dataDir: string
+}
+
+export interface SetupStartOptions {
+  /** Include the 0.9 GB Quality separator model */
+  includeQuality: boolean
+  /** Use the CPU build even on an NVIDIA PC */
+  forceCpu?: boolean
+}
+
 /** Request/response channels (renderer → main, via ipcRenderer.invoke). */
 export const Invoke = {
   appInfo: 'app:info',
+  appNotices: 'app:notices',
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
   themeApply: 'theme:apply',
@@ -317,6 +370,9 @@ export const Invoke = {
   sessionsDeleteAllRecordings: 'sessions:delete-all-recordings',
   variantPrepare: 'variant:prepare',
   variantCancel: 'variant:cancel',
+  setupStatus: 'setup:status',
+  setupStart: 'setup:start',
+  setupCancel: 'setup:cancel',
 } as const
 
 /** Event channels (main → renderer, via webContents.send). */
@@ -328,12 +384,15 @@ export const Events = {
   libraryChanged: 'library:changed',
   analysisProgress: 'analysis:progress',
   variantProgress: 'variant:progress',
+  setupStatus: 'setup:status-changed',
 } as const
 
 /** The API exposed to the renderer as `window.muzi`. */
 export interface MuziApi {
   app: {
     info(): Promise<AppInfo>
+    /** Licence + third-party notices text (THIRD_PARTY_NOTICES.md) */
+    notices(): Promise<string>
   }
   settings: {
     get<K extends SettingKey>(key: K): Promise<SettingsMap[K]>
@@ -393,6 +452,13 @@ export interface MuziApi {
     prepare(songId: string, speedPct: number, semitones: number): Promise<string | null>
     cancel(): Promise<void>
     onProgress(cb: (p: VariantProgress) => void): () => void
+  }
+  setup: {
+    status(): Promise<SetupStatus>
+    /** Runs (or repairs) first-run setup; resolves when it finishes or fails */
+    start(opts: SetupStartOptions): Promise<SetupStatus>
+    cancel(): Promise<void>
+    onStatus(cb: (s: SetupStatus) => void): () => void
   }
   files: {
     /** Absolute path of a File from a drag-and-drop event ('' if it has none). */

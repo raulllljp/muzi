@@ -1,12 +1,13 @@
 import { app, BrowserWindow, nativeTheme } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { writeMelodyWav } from '../../tests/helpers/wav'
 import { Events } from '@shared/ipc'
 import { openDatabase, sqliteVersion } from './db/database'
 import { SettingsStore } from './db/settings'
 import { EngineClient } from './engine/engineClient'
 import { resolveEngineLaunch } from './engine/launch'
+import { runtimeLayout } from './runtime/layout'
+import { SetupService } from './runtime/setupService'
 import { AnalysisService } from './analysis/analysisService'
 import { SessionStore } from './sessions/sessionStore'
 import { VariantService } from './analysis/variantService'
@@ -22,8 +23,13 @@ import { applyTheme, backgroundFor, resolveTheme, titleBarOverlayFor } from './t
 // Keep user data at %APPDATA%/Muzi regardless of dev or packaged build.
 // The smoke test uses a throwaway folder so it never touches your real library.
 const smokeDir = !app.isPackaged ? process.env['MUZI_SMOKE_TEST'] : undefined
+// Testing a fresh install (MUZI_RUNTIME_DIR, see runtime/layout.ts) also gets a throwaway library.
+const runtimeTestDir = !app.isPackaged ? process.env['MUZI_RUNTIME_DIR'] : undefined
 app.setName('Muzi')
-app.setPath('userData', smokeDir ? join(smokeDir, 'userdata') : join(app.getPath('appData'), 'Muzi'))
+app.setPath(
+  'userData',
+  smokeDir ? join(smokeDir, 'userdata') : runtimeTestDir ? join(runtimeTestDir, 'userdata') : join(app.getPath('appData'), 'Muzi'),
+)
 if (smokeDir) {
   // Keep rendering even when the test window is covered by other windows,
   // otherwise Chromium pauses animation frames and screenshots go stale.
@@ -33,6 +39,8 @@ if (smokeDir) {
   // A WAV file stands in for the microphone: the synthetic melody, voice only
   mkdirSync(smokeDir, { recursive: true })
   const fakeMic = join(smokeDir, 'fake-mic.wav')
+  // Test-only helper, loaded on demand so it never runs in normal use
+  const { writeMelodyWav } = await import('../../tests/helpers/wav')
   writeMelodyWav(fakeMic, undefined, 48_000, { drone: false })
   app.commandLine.appendSwitch('use-fake-device-for-media-stream')
   app.commandLine.appendSwitch('use-fake-ui-for-media-stream')
@@ -95,7 +103,7 @@ if (!app.requestSingleInstanceLock()) {
     }
   })
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(async () => {
     configureSessionPermissions()
 
     const db = openDatabase(app.getPath('userData'))
@@ -123,7 +131,9 @@ if (!app.requestSingleInstanceLock()) {
       engine.request<{ bytes: number; sampleRate: number }>('audio.compress', { inputPath: wavPath, outputPath: outPath }, 60_000),
     )
     const variants = new VariantService(engine, library, libraryPaths, (p) => mainWindow?.webContents.send(Events.variantProgress, p))
-    registerIpc({ getWindow: () => mainWindow, settings, engine, library, importer, analysis, sessions, variants, sqlite: sqliteVersion(db) })
+    const setup = new SetupService(runtimeLayout(), engine, settings, (s) => mainWindow?.webContents.send(Events.setupStatus, s))
+    await setup.init()
+    registerIpc({ getWindow: () => mainWindow, settings, engine, library, importer, analysis, sessions, variants, setup, sqlite: sqliteVersion(db) })
 
     nativeTheme.on('updated', () => {
       const resolved = applyTheme(settings.get('appearance.theme'), mainWindow)
@@ -139,7 +149,16 @@ if (!app.requestSingleInstanceLock()) {
     }
 
     // Start the engine in the background; the UI shows its status as it changes.
-    void engine.start().catch((err: unknown) => console.warn('[engine]', String(err)))
+    // On a fresh install it waits until first-run setup has downloaded it.
+    if (setup.isReady()) void engine.start().catch((err: unknown) => console.warn('[engine]', String(err)))
+    // Dev-only: run setup unattended to test it (MUZI_SETUP_AUTOSTART=gpu|cpu)
+    const autostart = runtimeTestDir ? process.env['MUZI_SETUP_AUTOSTART'] : undefined
+    if (autostart && !setup.isReady()) {
+      void setup.start({ includeQuality: autostart !== 'cpu', forceCpu: autostart === 'cpu' }).then((s) => {
+        console.log(`[setup-test] ${s.state} ${s.error ?? ''} ${s.detail ?? ''}`)
+        if (process.env['MUZI_SETUP_EXIT']) app.quit()
+      })
+    }
 
     let quitting = false
     app.on('before-quit', (e) => {

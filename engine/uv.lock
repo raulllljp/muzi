@@ -7,6 +7,10 @@ resolution-markers = [
 supported-markers = [
     "sys_platform == 'win32'",
 ]
+conflicts = [[
+    { package = "muzi-engine", extra = "cpu" },
+    { package = "muzi-engine", extra = "cu130" },
+]]
 
 [[package]]
 name = "anyio"
@@ -39,7 +43,9 @@ dependencies = [
     { name = "einops" },
     { name = "librosa" },
     { name = "rotary-embedding-torch" },
-    { name = "torch" },
+    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130') or (extra != 'extra-11-muzi-engine-cpu' and extra != 'extra-11-muzi-engine-cu130')" },
+    { name = "torch", version = "2.14.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "extra == 'extra-11-muzi-engine-cpu'" },
+    { name = "torch", version = "2.14.1+cu130", source = { registry = "https://download.pytorch.org/whl/cu130" }, marker = "extra == 'extra-11-muzi-engine-cu130'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/50/01/eceb298ea6992d43794dd3780357a8795d82f4bd0f61d0497b9582429720/BS-RoFormer-0.3.10.tar.gz", hash = "sha256:d015eec50c187114ac4eb7afd1b5d792792c79140847d435e95f2f92f81285f2", size = 10332, upload-time = "2023-11-24T23:08:27.129Z" }
 wheels = [
@@ -60,7 +66,7 @@ name = "cffi"
 version = "2.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
+    { name = "pycparser", marker = "implementation_name != 'PyPy' or (extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/9e/ef/008a1939e372c06329a3fce4279c02f328488f3526744906eeec3da7ad5f/cffi-2.1.1.tar.gz", hash = "sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be", size = 530807, upload-time = "2026-08-03T21:21:18.939Z" }
 wheels = [
@@ -132,7 +138,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "safetensors" },
     { name = "sphn" },
-    { name = "torch" },
+    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130') or (extra != 'extra-11-muzi-engine-cpu' and extra != 'extra-11-muzi-engine-cu130')" },
+    { name = "torch", version = "2.14.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "extra == 'extra-11-muzi-engine-cpu'" },
+    { name = "torch", version = "2.14.1+cu130", source = { registry = "https://download.pytorch.org/whl/cu130" }, marker = "extra == 'extra-11-muzi-engine-cu130'" },
     { name = "tqdm" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/cd/0a/fe873fc9d9576de2b20fd6421857b189dee951b89305977f6c37416a8d42/demucs-4.1.0.tar.gz", hash = "sha256:d94c4f7dac886595b66af405c0fd1756fa00c297183f1cf021fd2eeedeeb67b2", size = 1244351, upload-time = "2026-07-11T14:52:27.43Z" }
@@ -223,7 +231,7 @@ dependencies = [
     { name = "click" },
     { name = "filelock" },
     { name = "fsspec" },
-    { name = "hf-xet", marker = "platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'" },
+    { name = "hf-xet", marker = "platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64' or (extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130')" },
     { name = "httpx2" },
     { name = "packaging" },
     { name = "pyyaml" },
@@ -293,7 +301,9 @@ name = "julius"
 version = "0.2.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "torch" },
+    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130') or (extra != 'extra-11-muzi-engine-cpu' and extra != 'extra-11-muzi-engine-cu130')" },
+    { name = "torch", version = "2.14.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "extra == 'extra-11-muzi-engine-cpu'" },
+    { name = "torch", version = "2.14.1+cu130", source = { registry = "https://download.pytorch.org/whl/cu130" }, marker = "extra == 'extra-11-muzi-engine-cu130'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/1d/c6/5c2aea2b11ead1680bb5b17c996def31f8ccade471cada37cdb93855e06f/julius-0.2.8.tar.gz", hash = "sha256:d691e651200930affea4f6c849c26e95fec846087281ae3d1a7757eac90253d5", size = 48081, upload-time = "2026-06-03T16:05:34.52Z" }
 wheels = [
@@ -397,7 +407,17 @@ dependencies = [
     { name = "numpy" },
     { name = "scipy" },
     { name = "soundfile" },
-    { name = "torch" },
+    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130') or (extra != 'extra-11-muzi-engine-cpu' and extra != 'extra-11-muzi-engine-cu130')" },
+    { name = "torch", version = "2.14.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "extra == 'extra-11-muzi-engine-cpu'" },
+    { name = "torch", version = "2.14.1+cu130", source = { registry = "https://download.pytorch.org/whl/cu130" }, marker = "extra == 'extra-11-muzi-engine-cu130'" },
+]
+
+[package.optional-dependencies]
+cpu = [
+    { name = "torch", version = "2.14.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" } },
+]
+cu130 = [
+    { name = "torch", version = "2.14.1+cu130", source = { registry = "https://download.pytorch.org/whl/cu130" } },
 ]
 
 [package.dev-dependencies]
@@ -414,8 +434,11 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.1" },
     { name = "scipy", specifier = ">=1.14" },
     { name = "soundfile", specifier = ">=0.13" },
-    { name = "torch", specifier = "==2.14.1", index = "https://download.pytorch.org/whl/cu130" },
+    { name = "torch", specifier = "==2.14.1" },
+    { name = "torch", marker = "extra == 'cpu'", specifier = "==2.14.1", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "muzi-engine", extra = "cpu" } },
+    { name = "torch", marker = "extra == 'cu130'", specifier = "==2.14.1", index = "https://download.pytorch.org/whl/cu130", conflict = { package = "muzi-engine", extra = "cu130" } },
 ]
+provides-extras = ["cu130", "cpu"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]
@@ -570,7 +593,9 @@ version = "0.9.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "einops" },
-    { name = "torch" },
+    { name = "torch", version = "2.14.1", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130') or (extra != 'extra-11-muzi-engine-cpu' and extra != 'extra-11-muzi-engine-cu130')" },
+    { name = "torch", version = "2.14.1+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "extra == 'extra-11-muzi-engine-cpu'" },
+    { name = "torch", version = "2.14.1+cu130", source = { registry = "https://download.pytorch.org/whl/cu130" }, marker = "extra == 'extra-11-muzi-engine-cu130'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/42/45/a363e3848971bb77bfdbf02895f6d47e0db0b2eca19e3c256195c3511505/rotary_embedding_torch-0.9.2.tar.gz", hash = "sha256:5eb7c8e899af5fb3cfa24f9e5902663183ef77c9e3fa55f478d0de34d183431b", size = 13361, upload-time = "2026-11-07T14:09:09.22Z" }
 wheels = [
@@ -688,16 +713,60 @@ wheels = [
 
 [[package]]
 name = "torch"
+version = "2.14.1"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "sys_platform == 'win32'",
+]
+dependencies = [
+    { name = "filelock", marker = "(extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130') or (extra != 'extra-11-muzi-engine-cpu' and extra != 'extra-11-muzi-engine-cu130')" },
+    { name = "fsspec", marker = "(extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130') or (extra != 'extra-11-muzi-engine-cpu' and extra != 'extra-11-muzi-engine-cu130')" },
+    { name = "jinja2", marker = "(extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130') or (extra != 'extra-11-muzi-engine-cpu' and extra != 'extra-11-muzi-engine-cu130')" },
+    { name = "networkx", marker = "(extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130') or (extra != 'extra-11-muzi-engine-cpu' and extra != 'extra-11-muzi-engine-cu130')" },
+    { name = "setuptools", marker = "(extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130') or (extra != 'extra-11-muzi-engine-cpu' and extra != 'extra-11-muzi-engine-cu130')" },
+    { name = "sympy", marker = "(extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130') or (extra != 'extra-11-muzi-engine-cpu' and extra != 'extra-11-muzi-engine-cu130')" },
+    { name = "typing-extensions", marker = "(extra == 'extra-11-muzi-engine-cpu' and extra == 'extra-11-muzi-engine-cu130') or (extra != 'extra-11-muzi-engine-cpu' and extra != 'extra-11-muzi-engine-cu130')" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ad/1a/b9648b0d228e513f69f8453ec3f90a8d436d78ff6d85a2773e539f0c07cf/torch-2.14.1-cp312-cp312-win_amd64.whl", hash = "sha256:38bee9f2a2ccfc6898172a5075e4ba52522fbe143eeb099674fc67ab390e858d", size = 124113906, upload-time = "2026-09-30T17:52:21.377Z" },
+]
+
+[[package]]
+name = "torch"
+version = "2.14.1+cpu"
+source = { registry = "https://download.pytorch.org/whl/cpu" }
+resolution-markers = [
+    "sys_platform == 'win32'",
+]
+dependencies = [
+    { name = "filelock", marker = "extra == 'extra-11-muzi-engine-cpu'" },
+    { name = "fsspec", marker = "extra == 'extra-11-muzi-engine-cpu'" },
+    { name = "jinja2", marker = "extra == 'extra-11-muzi-engine-cpu'" },
+    { name = "networkx", marker = "extra == 'extra-11-muzi-engine-cpu'" },
+    { name = "setuptools", marker = "extra == 'extra-11-muzi-engine-cpu'" },
+    { name = "sympy", marker = "extra == 'extra-11-muzi-engine-cpu'" },
+    { name = "typing-extensions", marker = "extra == 'extra-11-muzi-engine-cpu'" },
+]
+wheels = [
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.1%2Bcpu-cp312-cp312-win_amd64.whl", hash = "sha256:c52adc3bd526ff7fc5bdcc58fc4a76e6214d09951b646ffe5256ebd7ba60cef1", upload-time = "2026-09-30T19:47:50Z" },
+    { url = "https://download-r2.pytorch.org/whl/cpu/torch-2.14.1%2Bcpu-cp312-cp312-win_arm64.whl", hash = "sha256:2f8162c6b265eaf2b0bdd6bef20e96cece430f308e1477a32d0aef51e472124c", upload-time = "2026-09-30T19:47:55Z" },
+]
+
+[[package]]
+name = "torch"
 version = "2.14.1+cu130"
 source = { registry = "https://download.pytorch.org/whl/cu130" }
+resolution-markers = [
+    "sys_platform == 'win32'",
+]
 dependencies = [
-    { name = "filelock" },
-    { name = "fsspec" },
-    { name = "jinja2" },
-    { name = "networkx" },
-    { name = "setuptools" },
-    { name = "sympy" },
-    { name = "typing-extensions" },
+    { name = "filelock", marker = "extra == 'extra-11-muzi-engine-cu130'" },
+    { name = "fsspec", marker = "extra == 'extra-11-muzi-engine-cu130'" },
+    { name = "jinja2", marker = "extra == 'extra-11-muzi-engine-cu130'" },
+    { name = "networkx", marker = "extra == 'extra-11-muzi-engine-cu130'" },
+    { name = "setuptools", marker = "extra == 'extra-11-muzi-engine-cu130'" },
+    { name = "sympy", marker = "extra == 'extra-11-muzi-engine-cu130'" },
+    { name = "typing-extensions", marker = "extra == 'extra-11-muzi-engine-cu130'" },
 ]
 wheels = [
     { url = "https://download-r2.pytorch.org/whl/cu130/torch-2.14.1%2Bcu130-cp312-cp312-win_amd64.whl", hash = "sha256:0a09031e93632d14ef49553acd6211ece3ae9cdc0969a369b8c24e3cc4d15be9", upload-time = "2026-09-30T20:25:17Z" },

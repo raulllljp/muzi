@@ -1,0 +1,57 @@
+# Windows installer for Muzi (see docs/PLAN.md › Packaging).
+# The installer carries the app, the engine *source*, uv and Rubber Band.
+# Python, PyTorch and the AI models are downloaded by first-run setup.
+appId: app.muzi.singing
+productName: Muzi
+copyright: Copyright © 2026 Muzi contributors · GPL-3.0
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - out/**
+  - package.json
+  - LICENSE
+  - '!**/*.map'
+
+extraResources:
+  - from: engine/muzi_engine
+    to: engine/muzi_engine
+    filter: ['**/*', '!**/__pycache__/**', '!**/*.pyc']
+  - from: engine/pyproject.toml
+    to: engine/pyproject.toml
+  - from: engine/uv.lock
+    to: engine/uv.lock
+  - from: vendor/uv/uv.exe
+    to: uv/uv.exe
+  - from: engine/tools/rubberband
+    to: tools/rubberband
+    filter: ['rubberband.exe', 'sndfile.dll', 'COPYING.txt', 'README.txt']
+  - from: LICENSE
+    to: LICENSE.txt
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+  # Unsigned for now: Windows SmartScreen will warn on first run (accepted, see plan).
+  signAndEditExecutable: true
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Muzi
+  license: LICENSE
+  include: build/installer.nsh
+  # Your library and history (%APPDATA%\Muzi) are kept on uninstall.
+  deleteAppDataOnUninstall: false
+  artifactName: Muzi-Setup-${version}.${ext}
+
+publish: null

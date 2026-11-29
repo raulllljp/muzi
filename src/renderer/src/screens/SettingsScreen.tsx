@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
-import { Monitor, Moon, RotateCw, Sun, Play, Square, Trash2 } from 'lucide-react'
+import { CheckCircle2, CircleDashed, Download, Monitor, Moon, RotateCw, Sun, Play, Square, Trash2, Wrench } from 'lucide-react'
 import type { AppInfo, EngineInfo, TaskProgress, ThemeMode } from '@shared/ipc'
 import { cn } from '@/lib/utils'
 import { formatBytes } from '@/lib/format'
 import { useEngineStatus } from '@/hooks/useEngineStatus'
+import { useSetupStatus } from '@/hooks/useSetupStatus'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 
@@ -185,6 +186,7 @@ function AboutSection(): React.JSX.Element {
     ['Platform', info?.platform],
     ['Data folder', info?.dataDir],
   ]
+  const [notices, setNotices] = useState<string | null>(null)
   return (
     <Section title="About" description="Versions and where Muzi keeps your data.">
       <dl className="grid grid-cols-[120px_1fr] gap-y-1.5 text-xs">
@@ -195,6 +197,70 @@ function AboutSection(): React.JSX.Element {
           </div>
         ))}
       </dl>
+      <p className="text-muted-foreground mt-4 text-xs">
+        Muzi is free, open-source software under the GNU GPL v3.0. It builds on many open-source projects and AI models.
+      </p>
+      <Button className="mt-2" onClick={() => (notices ? setNotices(null) : void window.muzi.app.notices().then(setNotices))}>
+        {notices ? 'Hide' : 'Show'} open-source licences
+      </Button>
+      {notices && (
+        <pre className="bg-muted/50 mt-3 max-h-80 overflow-auto rounded-lg p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap select-text">
+          {notices}
+        </pre>
+      )}
+    </Section>
+  )
+}
+
+function ModelsSection(): React.JSX.Element | null {
+  const setup = useSetupStatus()
+  if (!setup) return null
+  const quality = setup.models.find((m) => m.optional)
+  const dev = setup.mode === 'dev'
+  return (
+    <Section
+      title="AI models"
+      description={dev ? 'Development build: the engine and models live in the repository’s engine folder.' : 'Downloaded once during setup. Muzi analyses songs offline with these.'}
+    >
+      <dl className="mb-4 grid grid-cols-[120px_1fr] gap-y-1.5 text-xs">
+        {!dev && (
+          <>
+            <dt className="text-muted-foreground">Engine build</dt>
+            <dd className="font-medium">
+              {setup.installed ? (setup.installed.flavor === 'cu130' ? 'GPU (NVIDIA CUDA 13)' : 'CPU') : 'Not installed'}
+              {setup.hardware && <span className="text-muted-foreground ml-2 font-normal">{setup.hardware.gpuName ?? 'no NVIDIA GPU'}</span>}
+            </dd>
+          </>
+        )}
+        {setup.models.map((m) => (
+          <div key={m.id} className="contents">
+            <dt className="text-muted-foreground">{m.optional ? 'Optional' : 'Required'}</dt>
+            <dd className="flex items-center gap-1.5">
+              {m.installed ? <CheckCircle2 className="text-on-pitch size-3.5" /> : <CircleDashed className="text-muted-foreground size-3.5" />}
+              {m.label}
+              <span className="text-muted-foreground font-mono">{formatBytes(m.bytes)}</span>
+            </dd>
+          </div>
+        ))}
+        {!dev && (
+          <>
+            <dt className="text-muted-foreground">Folder</dt>
+            <dd className="font-mono break-all">{setup.dataDir}</dd>
+          </>
+        )}
+      </dl>
+      {!dev && (
+        <div className="flex flex-wrap gap-2">
+          {quality && !quality.installed && (
+            <Button variant="primary" onClick={() => void window.muzi.setup.start({ includeQuality: true })}>
+              <Download className="size-3.5" /> Add the Quality model ({formatBytes(quality.bytes)})
+            </Button>
+          )}
+          <Button onClick={() => void window.muzi.setup.start({ includeQuality: !!quality?.installed })} title="Re-checks and re-downloads anything missing or damaged">
+            <Wrench className="size-3.5" /> Repair setup
+          </Button>
+        </div>
+      )}
     </Section>
   )
 }
@@ -206,6 +272,7 @@ export function SettingsScreen({ mode, setMode }: { mode: ThemeMode; setMode: (m
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <AppearanceSection mode={mode} setMode={setMode} />
         <EngineSection />
+        <ModelsSection />
         <PrivacySection />
         <AboutSection />
       </div>

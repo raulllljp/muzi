@@ -18,6 +18,10 @@ export interface EngineLaunch {
   python: string
   cwd: string
   args: string[]
+  /** Extra environment variables for the engine process */
+  env?: Record<string, string>
+  /** Shown when the Python environment is missing */
+  missingHint?: string
 }
 
 interface Pending {
@@ -124,7 +128,7 @@ export class EngineClient extends EventEmitter<EngineClientEvents> {
     if (!existsSync(this.launch.python)) {
       this.setStatus({
         state: 'unavailable',
-        detail: `Python environment not found at ${this.launch.python}. Run "uv sync" in the engine folder.`,
+        detail: this.launch.missingHint ?? `Python environment not found at ${this.launch.python}.`,
       })
       throw new EngineError('Python environment not found')
     }
@@ -132,7 +136,7 @@ export class EngineClient extends EventEmitter<EngineClientEvents> {
     this.setStatus({ state: 'starting', detail: undefined })
     const proc = spawn(this.launch.python, this.launch.args, {
       cwd: this.launch.cwd,
-      env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' },
+      env: { ...process.env, ...this.launch.env, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' },
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     })

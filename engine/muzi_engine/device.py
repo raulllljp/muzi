@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import functools
+import os
 from pathlib import Path
+
+_ENGINE_ROOT = Path(__file__).resolve().parents[1]
 
 
 @functools.cache
@@ -23,13 +26,17 @@ def device_info() -> dict[str, str | float | None]:
 
 
 def models_dir() -> Path:
-    """engine/models in development; bundled next to the engine in packaged builds."""
-    return Path(__file__).resolve().parents[1] / "models"
+    """AI model weights. Development: engine/models. Installed app: MUZI_MODELS_DIR
+    (a per-user folder filled by first-run setup), set by the Electron main process."""
+    override = os.environ.get("MUZI_MODELS_DIR")
+    return Path(override) if override else _ENGINE_ROOT / "models"
 
 
 def tools_dir() -> Path:
-    """Third-party command-line tools (e.g. Rubber Band), next to the models."""
-    return Path(__file__).resolve().parents[1] / "tools"
+    """Third-party command-line tools (e.g. Rubber Band). Development: engine/tools.
+    Installed app: MUZI_TOOLS_DIR."""
+    override = os.environ.get("MUZI_TOOLS_DIR")
+    return Path(override) if override else _ENGINE_ROOT / "tools"
 
 
 def free_gpu_memory() -> None:

@@ -190,7 +190,8 @@ export async function runSmokeTest(win: BrowserWindow, engine: EngineClient, out
       await wait(2500)
       await js(`window.muzi.analysis.cancel(${idJs})`)
       let after = await statusOf()
-      for (let i = 0; i < 20 && after !== 'done'; i++) {
+      // A CPU-only PC finishes the current 8 s chunk first (up to ~15 s with the Quality model)
+      for (let i = 0; i < 60 && after !== 'done'; i++) {
         await wait(500)
         after = await statusOf()
       }

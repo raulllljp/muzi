@@ -13,11 +13,16 @@ import { StudioScreen } from '@/screens/StudioScreen'
 import { navigation } from '@/state/navigation'
 import { SettingsScreen } from '@/screens/SettingsScreen'
 import { useTheme } from '@/hooks/useTheme'
+import { useSetupStatus } from '@/hooks/useSetupStatus'
+import { SetupScreen } from '@/screens/SetupScreen'
 
 export function App(): React.JSX.Element {
   const [screen, setScreen] = useState<ScreenId>('home')
   const lastNonStudio = useRef<ScreenId>('home')
   const theme = useTheme()
+  const setup = useSetupStatus()
+  // A fresh install shows only the setup screen until the engine is downloaded.
+  const inSetup = !!setup && (setup.needed || (setup.state === 'running' && !setup.installed))
   const inStudio = screen === 'studio'
 
   const navigate = useCallback((id: ScreenId) => {
@@ -48,6 +53,18 @@ export function App(): React.JSX.Element {
 
   const title = SCREENS.find((s) => s.id === screen)?.label ?? (screen === 'report' ? 'Report' : '')
   const goToLibrary = useCallback(() => navigate('library'), [navigate])
+
+  if (inSetup) {
+    return (
+      <div className="relative flex h-full flex-col">
+        <AuroraBackground calm={false} />
+        <TitleBar title="Setup" />
+        <main className="relative min-h-0 flex-1">
+          <SetupScreen status={setup} />
+        </main>
+      </div>
+    )
+  }
 
   return (
     <div className="relative flex h-full flex-col">

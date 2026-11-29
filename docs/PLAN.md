@@ -69,7 +69,7 @@ Dock: **Home · Library · Studio · Progress · Settings**. Song analysis is a 
 | 6. Visual pass | Screen-by-screen 21st.dev integration with approval | ✅ Closed by your decision: shell, Home and Library (animated search, flux progress) done; remaining screens keep their current design |
 | 7. Practice extras | Slow-down, key change, recording & replay | ✅ Done (reviewed by you). Comparison/trends and count-in/metronome dropped by your decision |
 | 8. Validation | Profiling, varied songs, error handling | ⏳ |
-| 9. Packaging | Windows installer with Python runtime, models, FFmpeg | ⏳ |
+| 9. Packaging | Small Windows installer + first-run setup (GPU/CPU engine, models), GitHub Releases | ✅ Installer built; fresh install + setup reviewed by you on your PC. Next: GitHub repository + release |
 
 ## Models and runtime (Phase 3)
 
@@ -89,7 +89,21 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
 
 ## Open decisions (deferred to their phase)
 
-- Installer: lean is now a small installer + one-time first-run download of PyTorch and models (GitHub Releases has a 2 GB file limit); decide in Phase 9.
+- None open. (Installer decided in Phase 9, see decision log.)
+
+## Packaging (Phase 9)
+
+**Installer (~60–80 MB, NSIS, per-user, no admin):** the app, the engine *source* (`muzi_engine`, `pyproject.toml`, `uv.lock`), `uv.exe` (Astral, MIT/Apache-2.0) and Rubber Band (GPL v2+). No Python, PyTorch or models inside.
+
+**First-run setup (in the app, once):**
+1. Detects an NVIDIA GPU with `nvidia-smi` (driver ≥ 580 → CUDA 13 build, else the CPU build). You can force the CPU build.
+2. `uv sync --frozen --extra cu130|cpu` installs CPython 3.12 and the exact locked packages into `%LOCALAPPDATA%\Muzi\runtime\` (~3 GB GPU / ~0.5 GB CPU download). The download cache is deleted afterwards.
+3. Downloads the models to `%LOCALAPPDATA%\Muzi\models\`; each file must match its SHA-256 (`src/main/runtime/manifest.ts`) or it is discarded. Downloads resume after a cancel or a dropped connection. The Quality model (0.9 GB) is optional: on by default with a GPU, off on CPU-only PCs (where Fast becomes the default).
+4. Starts the engine to check it, then writes `setup.json`. Only then is setup "done"; anything missing later sends you back to setup, and Settings › AI models has **Repair** and **Add the Quality model**.
+
+After that Muzi makes no network requests. Your library and history stay in `%APPDATA%\Muzi` (separate from the replaceable runtime).
+
+**Dev test of a fresh install:** `MUZI_RUNTIME_DIR=<empty folder>` makes a development build use the installed layout there.
 
 ## Known risks
 
@@ -133,6 +147,13 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
 
 - **2026-11-29** — Phase 6 (Library), from your pasted prompts: **Border Beam** search (npm `border-beam` 1.4.1, MIT, vetted: no dependencies, no install scripts, no network/eval; beam only while searching; follows the theme) and **Progressive Flux Loader** for analysis progress (imported from Muzi's existing `motion` instead of installing `framer-motion`; violet→cyan; phase labels at the engine's real stage boundaries). Smoke 71/71 (the bar followed Decoding → Loading model → Separating → Tracing melody → Finding Sa).
 - **2026-11-29** — **UI design phase closed (your decision).** Studio chrome, Report, Progress and Settings keep their current design. Next: launching (Phase 9).
+- **2026-11-29** — **Phase 9 packaging built.** `npm run dist` → `release/Muzi-Setup-0.1.0.exe` (138 MB; NSIS, per-user, no admin; app icon; GPL-3.0 licence page; uninstaller offers to remove the downloaded engine/models and always keeps your library). First-run setup tested from scratch in throwaway folders:
+  - **GPU (RTX 4050):** ~3 min for Python + PyTorch CUDA + all three models (checksums verified), engine on CUDA; full smoke test 71/71 on that runtime.
+  - **CPU build (GPU ignored):** ~1.5 min, 1.1 GB, Quality model skipped, Fast default; smoke 71/71 (with the Quality model added).
+  - Measured on CPU: Mel-RoFormer ~14 s per 8 s of audio (a 6.5-min song ≈ 20+ min), confirming Fast as the CPU default.
+  - Fixed along the way: setup retries if antivirus briefly locks a file; setup progress never runs backwards; **Mic check bug** — someone singing without pausing was told "Muzi barely heard you" (regression test added); Cancel on CPU waits at most one chunk (batch of 1 on CPU).
+  - **Your install test found a bug:** on a brand-new PC the data folder `%LOCALAPPDATA%\Muzi` doesn't exist yet, and starting uv inside a missing folder fails with a misleading "uv.exe not found" (ENOENT). My tests had always pre-created the folder. Fixed: setup creates it first.
+  - You installed it and ran first-run setup successfully on your PC. Not yet tested: uninstall, and a PC without an NVIDIA GPU.
 
 ## Decision log
 
@@ -153,5 +174,7 @@ Models live in `engine/models/` (git-ignored). Per analysed song: ~40–60 MB of
 - 2026-11-29 — **Order:** Phase 5 (scoring and report) next, then speed (70–100 %) and key (±6 st) via Rubber Band as an early Phase 7 item.
 - 2026-11-29 — **Live pitch: YIN in an AudioWorklet at 16 kHz**, not the Python engine. Runs on the audio thread with no IPC hop, shares the playback clock, ~10 ms resolution; RMVPE (offline) stays the reference.
 - 2026-11-29 — **Mic opened raw** (echo cancellation, noise suppression and auto-gain off): call-style processing distorts pitch and level. Works because you use headphones.
-- 2026-11-29 — Smoke-test helpers are currently bundled into the main process; strip them from production builds in Phase 9.
+- 2026-11-29 — Smoke-test helpers are currently bundled into the main process; strip them from production builds in Phase 9. → Done: loaded on demand only in smoke mode.
+- 2026-11-29 — **Installer: small + first-run setup (your decision)**, so each PC downloads only what it needs (GPU or CPU PyTorch) and the installer stays under GitHub's 2 GB release-file limit. **Hosting: public GitHub repository, GPL-3.0, installer on Releases (your decision).**
+- 2026-11-29 — **PyTorch build chosen at install time via uv extras** (`cu130` / `cpu`, declared as conflicting) from one `uv.lock`, so both builds are reproducible. Development now uses `uv sync --extra cu130`.
 - 2026-11-29 — **Playback via Web Audio `AudioBuffer`, not `<audio>`.** Whole song decoded in memory for instant seeking and sample-accurate timing (needed in Phase 4).

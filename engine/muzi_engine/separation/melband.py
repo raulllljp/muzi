@@ -66,9 +66,12 @@ class MelBandSeparator:
         weight = np.zeros(total, dtype=np.float32)
         win = _window(CHUNK, fade)
         use_amp = self.device.type == "cuda"
+        # Batching only speeds up a GPU. On a CPU one chunk at a time keeps Cancel
+        # responsive (it is checked between steps, and a CPU step takes seconds).
+        batch = BATCH if self.device.type == "cuda" else 1
 
-        for b in range(0, len(starts), BATCH):
-            batch_starts = starts[b : b + BATCH]
+        for b in range(0, len(starts), batch):
+            batch_starts = starts[b : b + batch]
             chunks = []
             for s in batch_starts:
                 c = x[:, s : s + CHUNK]

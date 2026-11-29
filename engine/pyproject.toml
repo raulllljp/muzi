@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Muzi's local audio analysis engine (vocal separation, pitch extraction)."
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "torch==2.14.1",          # CUDA 13.0 build from the PyTorch index (see sources below)
+    "torch==2.14.1",          # build (GPU/CPU) chosen by the extras below
     "numpy>=2.1",
     "scipy>=1.14",
     "soundfile>=0.13",        # read/write WAV + FLAC
@@ -17,6 +17,14 @@ dependencies = [
     "librosa>=0.10",          # mel filter bank used by Mel-RoFormer; pYIN fallback
 ]
 
+# PyTorch comes in two builds; exactly one is chosen at install time:
+#   uv sync --extra cu130   NVIDIA GPU (CUDA 13.0, driver 580 or newer)
+#   uv sync --extra cpu     every other PC
+# (demucs and bs-roformer depend on torch, so one of the two is always required.)
+[project.optional-dependencies]
+cu130 = ["torch==2.14.1"]
+cpu = ["torch==2.14.1"]
+
 [dependency-groups]
 dev = ["pytest>=8"]
 
@@ -25,8 +33,16 @@ name = "pytorch-cu130"
 url = "https://download.pytorch.org/whl/cu130"
 explicit = true
 
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.uv.sources]
-torch = { index = "pytorch-cu130" }
+torch = [
+    { index = "pytorch-cu130", extra = "cu130" },
+    { index = "pytorch-cpu", extra = "cpu" },
+]
 
 [tool.uv]
 # Muzi targets Windows; don't try to resolve for other platforms.
@@ -34,6 +50,7 @@ environments = ["sys_platform == 'win32'"]
 # Use a uv-managed CPython so the engine never depends on whatever Python is on PATH.
 python-preference = "only-managed"
 package = false
+conflicts = [[{ extra = "cu130" }, { extra = "cpu" }]]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

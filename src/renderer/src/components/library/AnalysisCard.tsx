@@ -6,6 +6,7 @@ import { playback, type PlaybackTrack } from '@/audio/PlaybackEngine'
 import { Button } from '@/components/ui/button'
 import { useAnalysisProgress, useAnalysisSummary, usePitchData } from '@/hooks/useAnalysis'
 import { usePlayback } from '@/hooks/usePlayback'
+import { useSetupStatus } from '@/hooks/useSetupStatus'
 import { midiToName } from '@/lib/notes'
 import { cn } from '@/lib/utils'
 import { PitchOverview } from './PitchOverview'
@@ -72,9 +73,13 @@ export function AnalysisCard({ song }: { song: Song }): React.JSX.Element {
   const { songId: loadedId, track } = usePlayback()
   const [separator, setSeparator] = useState<SeparatorChoice>('melband')
   const [notation, setNotation] = useState<'western' | 'sargam'>('western')
+  const setup = useSetupStatus()
+  // The Quality model is optional in installed builds (it can be added in Settings)
+  const qualityMissing = setup?.models.some((m) => m.id === 'melband' && !m.installed) ?? false
 
   useEffect(() => void window.muzi.settings.get('analysis.separator').then(setSeparator), [])
   const chooseSeparator = (s: SeparatorChoice): void => {
+    if (s === 'melband' && qualityMissing) return
     setSeparator(s)
     void window.muzi.settings.set('analysis.separator', s)
   }
@@ -83,6 +88,11 @@ export function AnalysisCard({ song }: { song: Song }): React.JSX.Element {
   useEffect(() => {
     if (status !== 'done' && loadedId === song.id && track !== 'original') void playback.load(song.id, 'original')
   }, [status, loadedId, song.id, track])
+
+  // Fall back to Fast if the saved choice is Quality but its model isn't installed
+  useEffect(() => {
+    if (qualityMissing && separator === 'melband') chooseSeparator('demucs')
+  }, [qualityMissing, separator])
 
   const start = (): void => void window.muzi.analysis.start(song.id)
   const cancel = (): void => void window.muzi.analysis.cancel(song.id)
@@ -132,7 +142,13 @@ export function AnalysisCard({ song }: { song: Song }): React.JSX.Element {
             value={separator}
             onChange={chooseSeparator}
             options={[
-              { value: 'melband', label: 'Quality', title: 'Mel-RoFormer: cleanest vocals, ~1 min per song on your GPU' },
+              {
+                value: 'melband',
+                label: 'Quality',
+                title: qualityMissing
+                  ? 'Not installed — add the Quality model in Settings › AI models'
+                  : 'Mel-RoFormer: cleanest vocals, ~1 min per song on a GPU',
+              },
               { value: 'demucs', label: 'Fast', title: 'Demucs: ~5× faster, can miss notes that blend with instruments' },
             ]}
           />

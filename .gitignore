@@ -29,3 +29,6 @@ benchmark/
 
 # Third-party binaries (downloaded, not committed)
 engine/tools/
+
+# Bundled helper binaries (copied/downloaded at build time)
+vendor/

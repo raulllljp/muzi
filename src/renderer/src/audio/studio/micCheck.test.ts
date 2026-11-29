@@ -33,6 +33,10 @@ describe('analyseMicCheck', () => {
   it('flags near-clipping input', () => {
     expect(analyseMicCheck(take(0.7)).verdict).toBe('loud')
   })
+  it('regression: singing without any pause is not mistaken for silence', () => {
+    const r = analyseMicCheck(take(0.05).slice(100)) // no quiet second at the start
+    expect(r.verdict).toBe('good')
+  })
   it('says so when it heard nothing', () => {
     expect(analyseMicCheck(take(0.0003)).verdict).toBe('silent')
   })
