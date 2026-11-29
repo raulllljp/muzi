@@ -206,6 +206,10 @@ export async function runSmokeTest(win: BrowserWindow, engine: EngineClient, out
       check('studio: dock hidden', await js<boolean>(`!document.querySelector('nav[aria-label="Main navigation"]')`))
       const micOn = await js<boolean>(`[...document.querySelectorAll('button')].some(b => b.textContent.includes('Mic on'))`)
       check('studio: microphone starts', micOn)
+      // Regression: the installed app (file:// page) hid device names, so every mic read "Unnamed device"
+      // (Chromium shows device names only when this permission check passes.)
+      const micPermission = await js<string>(`navigator.permissions.query({ name: 'microphone' }).then(p => p.state)`)
+      check('studio: microphone permission granted to our page (device names visible)', micPermission === 'granted', micPermission)
 
       // Tuner mode (paused): the readout follows the fake singer
       const heardNotes = await js<string[]>(`(async () => {

@@ -47,7 +47,11 @@ export function configureSessionPermissions(): void {
       (details.mediaTypes ?? []).every((t) => t === 'audio')
     callback(audioOnly && isTrustedUrl(wc.getURL()))
   })
-  ses.setPermissionCheckHandler((_wc, permission, origin) => {
-    return permission === 'media' && isTrustedUrl(origin)
+  // Check by the page's full URL: for a file:// page (the installed app) Chromium
+  // passes only "file:///" as the origin, which matched nothing, so device names
+  // were hidden and every microphone showed as "Unnamed device".
+  ses.setPermissionCheckHandler((wc, permission, _origin, details) => {
+    const url = details.requestingUrl || wc?.getURL() || ''
+    return permission === 'media' && isTrustedUrl(url)
   })
 }

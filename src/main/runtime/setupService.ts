@@ -10,6 +10,7 @@ import type { EngineClient } from '../engine/engineClient'
 import type { SettingsStore } from '../db/settings'
 import { MIN_CUDA13_DRIVER, MODEL_FILES, RUNTIME_BYTES, SETUP_VERSION, type ModelFile } from './manifest'
 import type { RuntimeLayout } from './layout'
+import { friendly, retryReason } from './setupErrors'
 
 interface Marker {
   version: number
@@ -173,7 +174,7 @@ export class SetupService {
         } catch (err) {
           if (err instanceof Cancelled || signal.aborted || attempt >= 3) throw err
           console.warn(`[setup] uv attempt ${attempt} failed, retrying: ${String(err)}`)
-          this.emit({ detail: 'A file was busy; trying again…' })
+          this.emit({ detail: `${retryReason(err)} Trying again (attempt ${attempt + 1} of 3)…` })
           await new Promise((r) => setTimeout(r, 3000))
         }
       }
@@ -245,6 +246,9 @@ export class SetupService {
           UV_CACHE_DIR: l.uvCache,
           UV_PYTHON_DOWNLOADS: 'automatic',
           UV_NO_PROGRESS: '1',
+          // Be patient with slow or flaky connections (defaults: 30 s, 3 retries)
+          UV_HTTP_TIMEOUT: '300',
+          UV_HTTP_RETRIES: '8',
           NO_COLOR: '1',
         },
       })
@@ -283,7 +287,7 @@ export class SetupService {
         if (code === 0) resolve()
         else {
           console.warn('[setup] uv failed:\n' + tail.join('\n'))
-          reject(new Error(`Installing Python packages failed (code ${code}). ${tail.slice(-3).join(' ')}`))
+          reject(new Error(`Installing Python packages failed (code ${code}). ${tail.slice(-8).join(' ')}`))
         }
       })
     })
@@ -292,14 +296,6 @@ export class SetupService {
 
 function mb(bytes: number): string {
   return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${Math.round(bytes / 1e6)} MB`
-}
-
-function friendly(err: unknown): string {
-  const msg = err instanceof Error ? err.message : String(err)
-  if (/ENOTFOUND|ECONNRESET|ETIMEDOUT|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|network/i.test(msg))
-    return 'Could not reach the download server. Check your internet connection and try again — finished downloads are kept.'
-  if (/ENOSPC/i.test(msg)) return 'Your disk is full. Free some space and try again.'
-  return msg
 }
 
 export async function sha256File(path: string): Promise<string> {

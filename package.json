@@ -1,7 +1,7 @@
 {
   "name": "muzi",
   "productName": "Muzi",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "An offline singing coach that turns your songs into pitch-guided practice sessions.",
   "author": "Muzi contributors",
   "license": "GPL-3.0-or-later",

@@ -154,6 +154,9 @@ After that Muzi makes no network requests. Your library and history stay in `%AP
   - Fixed along the way: setup retries if antivirus briefly locks a file; setup progress never runs backwards; **Mic check bug** — someone singing without pausing was told "Muzi barely heard you" (regression test added); Cancel on CPU waits at most one chunk (batch of 1 on CPU).
   - **Your install test found a bug:** on a brand-new PC the data folder `%LOCALAPPDATA%\Muzi` doesn't exist yet, and starting uv inside a missing folder fails with a misleading "uv.exe not found" (ENOENT). My tests had always pre-created the folder. Fixed: setup creates it first.
   - You installed it and ran first-run setup successfully on your PC. Not yet tested: uninstall, and a PC without an NVIDIA GPU.
+- **2026-11-29** — **v0.1.1 fixes from your use of the installed app:**
+  - **Microphones showed as "Unnamed device"** only in the installed app. The permission check compared Chromium's origin, which for a local `file://` page is just `file:///`, so it failed and Windows device names were hidden. Now it checks the page's full URL. Smoke test check added (it reproduced "denied" before the fix).
+  - **Reinstall setup kept saying "A file was busy"**, but the real cause was your connection timing out to files.pythonhosted.org (pypi.org took 15 s, the file server timed out). Setup now waits up to 5 min per download with 8 retries, and messages say what really happened (network vs locked file). Unit tests use the real messages.
 
 ## Decision log
 
